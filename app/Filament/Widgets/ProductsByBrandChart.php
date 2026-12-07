@@ -7,6 +7,8 @@ use Filament\Widgets\ChartWidget;
 
 class ProductsByBrandChart extends ChartWidget
 {
+    protected static ?int $sort = 4;
+
     protected ?string $heading = 'Brands';
     protected ?string $maxHeight = '220px';
 

@@ -6,21 +6,23 @@ use App\Models\Batch;
 use App\Models\StockCountItem;
 use App\Models\StockCountSession;
 use App\Models\StockMovement;
+use BackedEnum;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use UnitEnum;
 
 class StockCount extends Page
 {
     protected static ?string $navigationLabel = 'Stock Count';
 
-    protected static ?string $navigationIcon = 'heroicon-o-clipboard-document-check';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-check';
 
-    protected static ?string $navigationGroup = 'Reports';
+    protected static string|UnitEnum|null $navigationGroup = 'Operations';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
 
-    protected static string $view = 'filament.pages.stock-count';
+    protected string $view = 'filament.pages.stock-count';
 
     public string $newSessionName = '';
     public bool $showNewSessionForm = false;

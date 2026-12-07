@@ -8,6 +8,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class LowStockStats extends BaseWidget
 {
+    protected static ?int $sort = 2;
+
     protected function getStats(): array
     {
         $lowThreshold = 5;
@@ -17,17 +19,17 @@ class LowStockStats extends BaseWidget
         $total = Product::count();
 
         return [
-            Stat::make('Out of Stock', (string) $outOfStock)
+            Stat::make('Out of Stock', number_format($outOfStock))
                 ->description('Quantity = 0')
                 ->color('danger')
                 ->icon('heroicon-o-no-symbol'),
 
-            Stat::make('Low Stock', (string) $lowStock)
+            Stat::make('Low Stock', number_format($lowStock))
                 ->description("Quantity ≤ {$lowThreshold}")
                 ->color('warning')
                 ->icon('heroicon-o-exclamation-triangle'),
 
-            Stat::make('Total Products', (string) $total)
+            Stat::make('Total Products', number_format($total))
                 ->description('Inventory size')
                 ->color('success')
                 ->icon('heroicon-o-cube'),

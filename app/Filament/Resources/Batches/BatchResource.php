@@ -6,6 +6,7 @@ use App\Filament\Resources\Batches\Pages\CreateBatch;
 use App\Filament\Resources\Batches\Pages\EditBatch;
 use App\Filament\Resources\Batches\Pages\ListBatches;
 use App\Filament\Resources\Batches\Pages\ViewBatch;
+use App\Filament\Support\FormattedNumberInput;
 use App\Models\Batch;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
@@ -27,11 +28,13 @@ class BatchResource extends Resource
 {
     protected static ?string $model = Batch::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBeaker;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
     protected static ?string $navigationLabel = 'Batches';
 
     protected static ?string $navigationGroup = 'Inventory';
+
+    protected static ?int $navigationSort = 2;
 
     protected static ?string $recordTitleAttribute = 'lot_number';
 
@@ -60,10 +63,8 @@ class BatchResource extends Resource
                 ->label('Supplier')
                 ->maxLength(255),
 
-            TextInput::make('landed_cost')
-                ->label('Landed Cost (ETB)')
-                ->numeric()
-                ->minValue(0),
+            FormattedNumberInput::make('landed_cost', allowDecimals: true, min: 0)
+                ->label('Landed Cost (ETB)'),
 
             Select::make('storage_condition')
                 ->label('Storage Condition')
@@ -74,10 +75,8 @@ class BatchResource extends Resource
                     'Controlled' => 'Controlled',
                 ]),
 
-            TextInput::make('quantity')
+            FormattedNumberInput::make('quantity', allowDecimals: false, min: 0)
                 ->label('Quantity')
-                ->numeric()
-                ->minValue(0)
                 ->required()
                 ->default(0),
         ]);

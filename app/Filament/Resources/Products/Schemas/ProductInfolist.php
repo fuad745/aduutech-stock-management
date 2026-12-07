@@ -28,13 +28,14 @@ class ProductInfolist
                     ]),
 
                 Section::make('Details')
-                    ->columns(3)
+                    ->columns(['default' => 1, 'sm' => 2, 'lg' => 3])
                     ->schema([
                         TextEntry::make('product_name')->label('Name'),
                         TextEntry::make('brand'),
                         TextEntry::make('model'),
                         TextEntry::make('type'),
-                        TextEntry::make('price')->suffix(' ETB'),
+                        TextEntry::make('price')
+                            ->formatStateUsing(fn ($state): string => number_format((float) $state, 2) . ' ETB'),
                         TextEntry::make('quantity')->numeric(),
                     ]),
 

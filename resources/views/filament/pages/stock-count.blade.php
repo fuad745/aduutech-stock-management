@@ -110,15 +110,19 @@
                                 <td class="py-2 pr-3 text-center">
                                     @if ($activeSession->status !== 'completed')
                                         <input
-                                            type="number"
-                                            min="0"
-                                            value="{{ $item->counted_quantity ?? '' }}"
+                                            type="text"
+                                            inputmode="numeric"
+                                            value="{{ $item->counted_quantity !== null ? number_format($item->counted_quantity) : '' }}"
                                             placeholder="—"
-                                            class="w-20 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs text-center bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-1 focus:ring-amber-500 focus:border-transparent"
-                                            wire:change="saveCount({{ $item->id }}, $event.target.value === '' ? null : parseInt($event.target.value), null)"
+                                            x-on:input="
+                                                let raw = $el.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                                                $el.value = raw.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                                            "
+                                            class="w-24 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs text-center bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-1 focus:ring-amber-500 focus:border-transparent"
+                                            wire:change="saveCount({{ $item->id }}, $event.target.value.replace(/,/g, '') === '' ? null : parseInt($event.target.value.replace(/,/g, '')), null)"
                                         />
                                     @else
-                                        <span class="text-xs font-medium text-gray-900 dark:text-white">{{ $item->counted_quantity ?? '—' }}</span>
+                                        <span class="text-xs font-medium text-gray-900 dark:text-white">{{ $item->counted_quantity !== null ? number_format($item->counted_quantity) : '—' }}</span>
                                     @endif
                                 </td>
                                 <td class="py-2 pr-3 text-center text-xs font-bold {{ $discColor }}">
@@ -145,7 +149,7 @@
 
         @if ($sessions->isEmpty())
             <div class="text-center py-8">
-                <div class="text-4xl mb-3">📋</div>
+                <x-heroicon-o-clipboard-document-check class="w-10 h-10 mx-auto text-gray-400 dark:text-gray-500 mb-3" />
                 <p class="text-sm text-gray-500 dark:text-gray-400">No stock count sessions yet. Start one above.</p>
             </div>
         @else

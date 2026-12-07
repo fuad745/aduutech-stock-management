@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Products\Schemas;
 
+use App\Filament\Support\FormattedNumberInput;
 use Filament\Forms\Components\FileUpload;
 use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Textarea;
@@ -32,15 +33,11 @@ class ProductForm
                 Section::make('Inventory & Pricing')
                     ->columns(2)
                     ->schema([
-                        TextInput::make('quantity')
-                            ->numeric()
+                        FormattedNumberInput::make('quantity', allowDecimals: false, min: 0)
                             ->default(0)
-                            ->minValue(0)
                             ->required(),
-                        TextInput::make('price')
-                            ->numeric()
+                        FormattedNumberInput::make('price', allowDecimals: true, min: 0)
                             ->prefix('ETB')
-                            ->minValue(0)
                             ->required(),
                     ]),
 

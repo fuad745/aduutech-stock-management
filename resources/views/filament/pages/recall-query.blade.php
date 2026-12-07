@@ -5,7 +5,7 @@
         <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">
             Enter a lot number to find all outbound movements for that batch — including which customers or facilities received it.
         </p>
-        <form wire:submit.prevent="search" class="flex flex-wrap gap-4 items-end">
+        <form wire:submit.prevent="search" class="flex flex-col sm:flex-row flex-wrap gap-4 sm:items-end">
             <div class="flex-1 min-w-[200px]">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Lot Number / Batch Number
@@ -14,7 +14,7 @@
                     type="text"
                     wire:model="lotNumber"
                     placeholder="e.g. LOT-2025-001"
-                    class="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                    class="w-full min-h-[42px] border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent"
                 />
                 @error('lotNumber')
                     <p class="mt-1 text-xs text-red-600 dark:text-red-400">{{ $message }}</p>
@@ -22,7 +22,7 @@
             </div>
             <button
                 type="submit"
-                class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-lg transition-colors"
+                class="w-full sm:w-auto min-h-[42px] px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-lg transition-colors"
             >
                 Search
             </button>
@@ -36,7 +36,7 @@
         @if ($movements->isEmpty())
             <x-filament::section>
                 <div class="text-center py-8">
-                    <div class="text-4xl mb-3">🔍</div>
+                    <x-heroicon-o-magnifying-glass class="w-10 h-10 mx-auto text-gray-400 dark:text-gray-500 mb-3" />
                     <p class="text-sm font-medium text-gray-700 dark:text-gray-300">No outbound movements found for lot <strong>{{ $lotNumber }}</strong></p>
                     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">This lot either has no recorded removals, or the lot number does not exist.</p>
                 </div>
@@ -100,8 +100,8 @@
                                             <span class="text-gray-400 dark:text-gray-500 italic text-xs">Not recorded</span>
                                         @endif
                                     </td>
-                                    <td class="py-3 pr-4 text-center font-semibold text-red-600 dark:text-red-400">
-                                        {{ abs($movement->quantity_change) }}
+                                    <td class="py-3 pr-4 text-center font-semibold tabular-nums text-red-600 dark:text-red-400">
+                                        {{ number_format(abs($movement->quantity_change)) }}
                                     </td>
                                     <td class="py-3 pr-4 text-gray-500 dark:text-gray-400 text-xs">
                                         {{ $movement->user?->name ?? 'System' }}

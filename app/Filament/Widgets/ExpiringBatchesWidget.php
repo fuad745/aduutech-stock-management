@@ -8,6 +8,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class ExpiringBatchesWidget extends BaseWidget
 {
+    protected static ?int $sort = 3;
+
     protected static ?string $heading = 'Batch Expiry Alerts';
 
     protected int | string | array $columnSpan = 'full';

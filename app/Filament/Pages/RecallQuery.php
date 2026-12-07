@@ -3,19 +3,21 @@
 namespace App\Filament\Pages;
 
 use App\Models\StockMovement;
+use BackedEnum;
 use Filament\Pages\Page;
+use UnitEnum;
 
 class RecallQuery extends Page
 {
     protected static ?string $navigationLabel = 'Recall Query';
 
-    protected static ?string $navigationIcon = 'heroicon-o-magnifying-glass-circle';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-magnifying-glass-circle';
 
-    protected static ?string $navigationGroup = 'Reports';
+    protected static string|UnitEnum|null $navigationGroup = 'Operations';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
 
-    protected static string $view = 'filament.pages.recall-query';
+    protected string $view = 'filament.pages.recall-query';
 
     public string $lotNumber = '';
     public bool $searched = false;
