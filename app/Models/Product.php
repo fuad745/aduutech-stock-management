@@ -43,6 +43,13 @@ class Product extends Model
 
     protected static function booted(): void
     {
+        // Normalize nullable strings to empty strings to satisfy non-nullable DB columns
+        static::saving(function (self $product) {
+            $product->brand = $product->brand ?? '';
+            $product->model = $product->model ?? '';
+            $product->type = $product->type ?? '';
+        });
+
         static::creating(function (self $product) {
             if (Auth::check()) {
                 $product->created_by = Auth::id();
