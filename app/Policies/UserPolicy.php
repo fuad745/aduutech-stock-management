@@ -4,29 +4,43 @@ namespace App\Policies;
 
 use App\Models\User;
 
-class UserPolicy
+/**
+ * Employee accounts are admin-only. Accounts are never deleted (they own the
+ * stock-movement audit trail) — deactivate them instead.
+ */
+class UserPolicy extends BasePolicy
 {
     public function viewAny(User $user): bool
     {
-        return $this->hasAnyRole($user, ['Admin', 'Storekeeper', 'Viewer']);
+        return $user->isAdmin();
     }
 
-    public function view(User $user, User $model): bool
+    public function view(User $user, mixed $record = null): bool
     {
-        return $this->hasAnyRole($user, ['Admin', 'Storekeeper', 'Viewer']);
+        return $user->isAdmin();
     }
 
     public function create(User $user): bool
     {
-        return $this->hasAnyRole($user, ['Admin']);
+        return $user->isAdmin();
     }
 
-    public function update(User $user, User $model): bool
+    public function update(User $user, mixed $record = null): bool
     {
-        return $this->hasAnyRole($user, ['Admin']);
+        return $user->isAdmin();
     }
 
-    public function delete(User $user, User $model): bool
+    public function replicate(User $user, mixed $record = null): bool
+    {
+        return false;
+    }
+
+    public function reorder(User $user): bool
+    {
+        return false;
+    }
+
+    public function delete(User $user, mixed $record = null): bool
     {
         return false;
     }
@@ -36,12 +50,23 @@ class UserPolicy
         return false;
     }
 
-    private function hasAnyRole(User $user, array $roles): bool
+    public function restore(User $user, mixed $record = null): bool
     {
-        if (! method_exists($user, 'hasRole')) {
-            return true;
-        }
+        return false;
+    }
 
-        return $user->hasRole($roles);
+    public function restoreAny(User $user): bool
+    {
+        return false;
+    }
+
+    public function forceDelete(User $user, mixed $record = null): bool
+    {
+        return false;
+    }
+
+    public function forceDeleteAny(User $user): bool
+    {
+        return false;
     }
 }

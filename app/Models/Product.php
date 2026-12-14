@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Auth;
@@ -10,7 +11,7 @@ use App\Models\StockMovement;
 
 class Product extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'product_name',
@@ -27,7 +28,7 @@ class Product extends Model
     ];
 
     protected $casts = [
-        'price' => 'float',
+        'price' => 'decimal:2',
         'quantity' => 'integer',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
@@ -72,25 +73,16 @@ class Product extends Model
         });
 
         static::updating(function (self $product) {
+            // Quantity only changes through StockMovementService (which uses
+            // updateQuietly and writes the movement row). Any other save —
+            // edit form, API, mass update of a model — keeps the stored value,
+            // so no stock can appear or vanish without a ledger entry.
+            if ($product->isDirty('quantity')) {
+                $product->quantity = $product->getOriginal('quantity');
+            }
+
             if (Auth::check()) {
                 $product->updated_by = Auth::id();
-            }
-        });
-
-        static::updated(function (self $product) {
-            $before = (int) $product->getOriginal('quantity');
-            $after  = (int) $product->quantity;
-
-            if ($before !== $after) {
-                StockMovement::create([
-                    'product_id'      => $product->id,
-                    'user_id'         => Auth::id() ?: null,
-                    'type'            => 'adjustment',
-                    'quantity_before' => $before,
-                    'quantity_after'  => $after,
-                    'quantity_change' => $after - $before,
-                    'note'            => null,
-                ]);
             }
         });
 
@@ -127,8 +119,23 @@ class Product extends Model
         return $this->hasMany(Batch::class)->orderBy('expiry_date');
     }
 
-    public function getAvailableQuantityAttribute(): int
+    /** Quantity recorded in (non-deleted) lots. */
+    public function getBatchedQuantityAttribute(): int
     {
         return (int) $this->batches()->sum('quantity');
+    }
+
+    /** Stock on hand that is not assigned to any lot. */
+    public function getUnbatchedQuantityAttribute(): int
+    {
+        return max(0, (int) $this->quantity - $this->batched_quantity);
+    }
+
+    /** Sellable stock: total on hand minus stock sitting in expired lots. */
+    public function getAvailableQuantityAttribute(): int
+    {
+        $expired = (int) $this->batches()->expired()->sum('quantity');
+
+        return max(0, (int) $this->quantity - $expired);
     }
 }

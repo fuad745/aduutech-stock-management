@@ -2,47 +2,47 @@
 
 namespace App\Policies;
 
-use App\Models\StockMovement;
 use App\Models\User;
 
-class StockMovementPolicy
+/**
+ * Movements are an audit trail: anyone with a role may read them, admins and
+ * storekeepers may record them, nobody may edit them, and only an admin may
+ * remove one (which reverts stock through StockMovementService).
+ */
+class StockMovementPolicy extends BasePolicy
 {
-    public function viewAny(User $user): bool
-    {
-        return $this->hasAnyRole($user, ['Admin', 'Storekeeper', 'Viewer']);
-    }
-
-    public function view(User $user, StockMovement $movement): bool
-    {
-        return $this->hasAnyRole($user, ['Admin', 'Storekeeper', 'Viewer']);
-    }
-
-    public function create(User $user): bool
-    {
-        return $this->hasAnyRole($user, ['Admin', 'Storekeeper']);
-    }
-
-    public function update(User $user, StockMovement $movement): bool
+    public function update(User $user, mixed $record = null): bool
     {
         return false;
     }
 
-    public function delete(User $user, StockMovement $movement): bool
+    public function replicate(User $user, mixed $record = null): bool
     {
-        return $this->hasAnyRole($user, ['Admin']);
+        return false;
     }
 
-    public function deleteAny(User $user): bool
+    public function reorder(User $user): bool
     {
-        return $this->hasAnyRole($user, ['Admin']);
+        return false;
     }
 
-    private function hasAnyRole(User $user, array $roles): bool
+    public function restore(User $user, mixed $record = null): bool
     {
-        if (! method_exists($user, 'hasRole')) {
-            return true;
-        }
+        return false;
+    }
 
-        return $user->hasRole($roles);
+    public function restoreAny(User $user): bool
+    {
+        return false;
+    }
+
+    public function forceDelete(User $user, mixed $record = null): bool
+    {
+        return false;
+    }
+
+    public function forceDeleteAny(User $user): bool
+    {
+        return false;
     }
 }

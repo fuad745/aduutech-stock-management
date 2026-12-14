@@ -3,9 +3,9 @@
 namespace App\Filament\Resources\StockMovements\Pages;
 
 use App\Filament\Resources\StockMovements\StockMovementResource;
-use App\Filament\Support\FormattedNumberInput;
+use App\Filament\Support\StockMovementForm;
 use App\Models\Product;
-use App\Services\StockMovementService;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -15,34 +15,49 @@ class CreateStockMovement extends CreateRecord
 {
     protected static string $resource = StockMovementResource::class;
 
+    protected static ?string $title = 'Record movement';
+
+    protected static ?string $breadcrumb = 'Record movement';
+
+    protected ?string $movementSummary = null;
+
+    protected function getCreateFormAction(): Action
+    {
+        return parent::getCreateFormAction()->label('Record movement');
+    }
+
+    protected function getCreateAnotherFormAction(): Action
+    {
+        return parent::getCreateAnotherFormAction()->label('Record and add another');
+    }
+
     protected function handleRecordCreation(array $data): Model
     {
-        $product = Product::findOrFail($data['product_id']);
-        $qty = (int) FormattedNumberInput::parse($data['quantity'] ?? 0, false);
-        $unitPrice = isset($data['unit_price'])
-            ? FormattedNumberInput::parse($data['unit_price'], true)
-            : null;
+        $product = Product::find($data['product_id'] ?? null);
 
-        try {
-            return app(StockMovementService::class)->recordMovement(
-                product: $product,
-                movementType: $data['movement_type'],
-                quantity: $qty,
-                batchId: ! empty($data['batch_id']) ? (int) $data['batch_id'] : null,
-                customerId: ! empty($data['customer_id']) ? (int) $data['customer_id'] : null,
-                unitPrice: $unitPrice !== null ? (float) $unitPrice : null,
-                note: $data['note'] ?? null,
-            );
-        } catch (ValidationException $e) {
-            $firstError = collect($e->errors())->flatten()->first() ?? 'Could not record stock movement.';
-            Notification::make()
-                ->title('Movement blocked')
-                ->body($firstError)
-                ->danger()
-                ->send();
-
-            throw $e;
+        if (! $product) {
+            throw ValidationException::withMessages([
+                'data.product_id' => 'Product not found.',
+            ]);
         }
+
+        // Errors from the service are re-keyed to "data.<field>" and rethrown,
+        // so the page stays on the form with the message under the field.
+        $movements = StockMovementForm::submit($data, $product, 'data');
+
+        $this->movementSummary = StockMovementForm::summary($product, $movements);
+
+        // A sale without a chosen lot can be split over several lots (FEFO);
+        // the last row carries the product's new total.
+        return $movements->last();
+    }
+
+    protected function getCreatedNotification(): ?Notification
+    {
+        return Notification::make()
+            ->success()
+            ->title('Movement recorded')
+            ->body($this->movementSummary);
     }
 
     protected function getRedirectUrl(): string

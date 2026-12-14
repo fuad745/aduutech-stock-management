@@ -14,7 +14,7 @@ class ListStockMovements extends ListRecords
     {
         return [
             CreateAction::make()
-                ->label('Record Movement / Sale')
+                ->label('Record movement')
                 ->icon('heroicon-o-plus'),
         ];
     }

@@ -17,7 +17,7 @@ class ProductInfolist
                     ->columns(2)
                     ->schema([
                         ImageEntry::make('image_url')
-                            ->label('Product Image')
+                            ->label('Product image')
                             ->height(200)
                             ->hidden(fn ($record) => empty($record?->image)),
                         TextEntry::make('description')
@@ -31,26 +31,26 @@ class ProductInfolist
                     ->columns(['default' => 1, 'sm' => 2, 'lg' => 3])
                     ->schema([
                         TextEntry::make('product_name')->label('Name'),
-                        TextEntry::make('brand'),
-                        TextEntry::make('model'),
+                        TextEntry::make('brand')->placeholder('—'),
+                        TextEntry::make('model')->placeholder('—'),
                         TextEntry::make('type'),
                         TextEntry::make('price')
                             ->formatStateUsing(fn ($state): string => number_format((float) $state, 2) . ' ETB'),
-                        TextEntry::make('quantity')->numeric(),
+                        TextEntry::make('quantity')->label('In stock')->numeric(),
                     ]),
 
                 Section::make('Timestamps')
                     ->columns(2)
                     ->schema([
-                        TextEntry::make('created_at')->dateTime()->placeholder('-'),
-                        TextEntry::make('updated_at')->dateTime()->placeholder('-'),
+                        TextEntry::make('created_at')->label('Created')->dateTime()->placeholder('—'),
+                        TextEntry::make('updated_at')->label('Updated')->dateTime()->placeholder('—'),
                     ]),
 
                 Section::make('Audit')
                     ->columns(2)
                     ->schema([
-                        TextEntry::make('creator.name')->label('Created by')->placeholder('-'),
-                        TextEntry::make('updater.name')->label('Last updated by')->placeholder('-'),
+                        TextEntry::make('creator.name')->label('Created by')->placeholder('—'),
+                        TextEntry::make('updater.name')->label('Last updated by')->placeholder('—'),
                     ]),
             ]);
     }

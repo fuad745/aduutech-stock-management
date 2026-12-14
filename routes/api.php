@@ -1,19 +1,22 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\ProductController;
+use Illuminate\Support\Facades\Route;
 
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
-});
+/*
+|--------------------------------------------------------------------------
+| Read-only product API
+|--------------------------------------------------------------------------
+|
+| Disabled (404) unless STOCK_API_KEY is set. Callers must send the key in
+| the X-Api-Key header (checked for the whole API group in
+| bootstrap/app.php, before route-model binding). Rate limited to 60 requests per minute per client.
+| There are intentionally no write routes: stock is only changed through
+| the admin panel so every change is attributed and audited.
+|
+*/
 
-Route::get('products', [ProductController::class, 'index']);
-Route::get('products/{product}', [ProductController::class, 'show']);
-
-Route::middleware('auth:sanctum')->group(function () {
-    Route::post('products', [ProductController::class, 'store']);
-    Route::put('products/{product}', [ProductController::class, 'update']);
-    Route::patch('products/{product}', [ProductController::class, 'update']);
-    Route::delete('products/{product}', [ProductController::class, 'destroy']);
+Route::middleware(['throttle:60,1'])->group(function () {
+    Route::get('products', [ProductController::class, 'index']);
+    Route::get('products/{product}', [ProductController::class, 'show'])->whereNumber('product');
 });

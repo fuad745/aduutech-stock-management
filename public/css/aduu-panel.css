@@ -1,0 +1,738 @@
+/*
+ * Aduu Tech panel stylesheet.
+ *
+ * Hand-written (the host has no Node build step, so there is no compiled
+ * Tailwind theme). Only semantic `aduu-*` classes live here; the look comes
+ * from Filament's own custom properties (--gray-*, --primary-*, --spacing,
+ * --radius-*, --text-*), so it follows the panel's colours and dark mode.
+ *
+ * Filament ships its CSS inside @layer blocks. These rules are un-layered and
+ * therefore always win over Filament's, whatever the specificity - keep the
+ * selectors narrow.
+ */
+
+/* ------------------------------------------------------------------ *
+ * Layout helpers
+ * ------------------------------------------------------------------ */
+
+/* Vertical rhythm between blocks (same gap Filament uses between widgets). */
+.aduu-stack {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    row-gap: calc(var(--spacing) * 6);
+}
+
+.aduu-stack-sm {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    row-gap: calc(var(--spacing) * 3);
+}
+
+/* Equal columns: one on phones, two / three from tablet up. */
+.aduu-grid-2,
+.aduu-grid-3 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--spacing) * 6);
+}
+
+@media (min-width: 48rem) {
+    .aduu-grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .aduu-grid-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* A row of buttons / badges that wraps. */
+.aduu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--spacing) * 3);
+}
+
+/* ------------------------------------------------------------------ *
+ * Form rows (plain Livewire-bound inputs outside a Filament schema)
+ * ------------------------------------------------------------------ */
+
+/* Fields stacked on phones, side by side from 640px. */
+.aduu-form-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--spacing) * 4);
+    align-items: end;
+}
+
+@media (min-width: 40rem) {
+    .aduu-form-row {
+        grid-template-columns: repeat(auto-fit, minmax(0, 14rem));
+        gap: calc(var(--spacing) * 6);
+    }
+}
+
+.aduu-field {
+    display: grid;
+    row-gap: calc(var(--spacing) * 2);
+    min-width: 0;
+}
+
+.aduu-label {
+    font-size: var(--text-sm);
+    line-height: calc(var(--spacing) * 6);
+    font-weight: var(--font-weight-medium);
+    color: var(--gray-950);
+}
+
+.dark .aduu-label {
+    color: var(--color-white);
+}
+
+/* Empty native date inputs collapse on iOS once `appearance` is reset. */
+.aduu-field .fi-input[type='date'],
+.aduu-field .fi-input[type='time'],
+.aduu-field .fi-input[type='datetime-local'] {
+    min-height: calc(var(--spacing) * 9);
+}
+
+.aduu-hint {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--gray-500);
+}
+
+.dark .aduu-hint {
+    color: var(--gray-400);
+}
+
+/* ------------------------------------------------------------------ *
+ * Stat cards (same look as Filament's stats overview widget)
+ * ------------------------------------------------------------------ */
+
+.aduu-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--spacing) * 4);
+}
+
+@media (min-width: 64rem) {
+    .aduu-stat-grid {
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+        gap: calc(var(--spacing) * 6);
+    }
+}
+
+.aduu-stat {
+    display: grid;
+    align-content: start;
+    row-gap: calc(var(--spacing) * 2);
+    min-width: 0;
+    padding: calc(var(--spacing) * 6);
+    border-radius: var(--radius-xl);
+    background-color: var(--color-white);
+    box-shadow:
+        0 0 0 1px color-mix(in oklab, var(--gray-950) 5%, transparent),
+        0 1px 3px 0 rgb(0 0 0 / 0.1),
+        0 1px 2px -1px rgb(0 0 0 / 0.1);
+}
+
+.dark .aduu-stat {
+    background-color: var(--gray-900);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 10%, transparent);
+}
+
+.aduu-stat-label {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: var(--font-weight-medium);
+    color: var(--gray-500);
+}
+
+.dark .aduu-stat-label {
+    color: var(--gray-400);
+}
+
+.aduu-stat-value {
+    font-size: var(--text-3xl);
+    line-height: 1.2;
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-tight);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    color: var(--gray-950);
+}
+
+.dark .aduu-stat-value {
+    color: var(--color-white);
+}
+
+.aduu-stat-description {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--gray-500);
+}
+
+.dark .aduu-stat-description {
+    color: var(--gray-400);
+}
+
+/* Native stats: tabular figures, and long money values may wrap. */
+.fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-value {
+    font-variant-numeric: tabular-nums;
+    /* Five stats share a row on desktop: keep a number on one line and let
+       it shrink rather than break in the middle of the digits. */
+    white-space: nowrap;
+    font-size: clamp(var(--text-lg), 1.9vw, var(--text-3xl));
+}
+
+/* Stats that are links (Stat::url()) need a visible hover and focus state. */
+a.fi-wi-stats-overview-stat:hover {
+    background-color: var(--gray-50);
+}
+
+.dark a.fi-wi-stats-overview-stat:hover {
+    background-color: color-mix(in oklab, var(--color-white) 5%, var(--gray-900));
+}
+
+a.fi-wi-stats-overview-stat:focus-visible {
+    outline: 2px solid var(--primary-600);
+    outline-offset: 2px;
+}
+
+.dark a.fi-wi-stats-overview-stat:focus-visible {
+    outline-color: var(--primary-500);
+}
+
+/* Phones: two cards per row, so tighten padding and shrink the figure. */
+@media (max-width: 39.99rem) {
+    .fi-wi-stats-overview-stat,
+    .aduu-stat {
+        padding: calc(var(--spacing) * 4);
+    }
+
+    .fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-content,
+    .aduu-stat {
+        row-gap: calc(var(--spacing) * 1);
+    }
+
+    .fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-value,
+    .aduu-stat-value {
+        font-size: var(--text-xl);
+        line-height: 1.3;
+    }
+
+    .fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-label,
+    .fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-description,
+    .aduu-stat-label,
+    .aduu-stat-description {
+        font-size: var(--text-xs);
+        line-height: 1.4;
+    }
+
+    /* The label icon costs a third of the card width at this size. */
+    .fi-wi-stats-overview-stat .fi-wi-stats-overview-stat-label-ctn > .fi-icon {
+        display: none;
+    }
+}
+
+/* ------------------------------------------------------------------ *
+ * Tables (same metrics as Filament's .fi-ta-table)
+ * ------------------------------------------------------------------ */
+
+/* Put on <x-filament::section>: content goes edge to edge (for tables). */
+.aduu-flush > .fi-section-content-ctn > .fi-section-content {
+    padding: 0;
+}
+
+/* Scrolls sideways inside its card on narrow screens. */
+.aduu-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.aduu-flush .aduu-table-wrap {
+    border-bottom-left-radius: var(--radius-xl);
+    border-bottom-right-radius: var(--radius-xl);
+}
+
+.aduu-table-wrap:focus-visible {
+    outline: 2px solid var(--primary-600);
+    outline-offset: -2px;
+}
+
+.dark .aduu-table-wrap:focus-visible {
+    outline-color: var(--primary-500);
+}
+
+.aduu-table {
+    width: 100%;
+    table-layout: auto;
+    border-collapse: collapse;
+    text-align: start;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+}
+
+.aduu-table th,
+.aduu-table td {
+    padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 3);
+    text-align: start;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.aduu-table td {
+    padding-block: calc(var(--spacing) * 4);
+    color: var(--gray-950);
+}
+
+.aduu-table th:first-child,
+.aduu-table td:first-child {
+    padding-inline-start: calc(var(--spacing) * 6);
+}
+
+.aduu-table th:last-child,
+.aduu-table td:last-child {
+    padding-inline-end: calc(var(--spacing) * 6);
+}
+
+.aduu-table thead tr {
+    background-color: var(--gray-50);
+}
+
+.aduu-table th {
+    font-weight: var(--font-weight-semibold);
+    color: var(--gray-950);
+}
+
+.aduu-table thead tr,
+.aduu-table tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.aduu-table tbody tr:hover {
+    background-color: var(--gray-50);
+}
+
+.dark .aduu-table td,
+.dark .aduu-table th {
+    color: var(--color-white);
+}
+
+.dark .aduu-table thead tr {
+    background-color: color-mix(in oklab, var(--color-white) 5%, transparent);
+}
+
+.dark .aduu-table thead tr,
+.dark .aduu-table tbody tr:not(:last-child) {
+    border-bottom-color: color-mix(in oklab, var(--color-white) 5%, transparent);
+}
+
+.dark .aduu-table tbody tr:hover {
+    background-color: color-mix(in oklab, var(--color-white) 5%, transparent);
+}
+
+/* Numeric cell / header: right-aligned, tabular figures. */
+.aduu-table th.aduu-num,
+.aduu-table td.aduu-num {
+    text-align: end;
+}
+
+.aduu-num {
+    font-variant-numeric: tabular-nums;
+}
+
+/* A cell allowed to wrap (long names, notes). */
+.aduu-table td.aduu-wrap {
+    white-space: normal;
+    min-width: 12rem;
+}
+
+/* ------------------------------------------------------------------ *
+ * Text tones (all at least 4.5:1 on the card background)
+ * ------------------------------------------------------------------ */
+
+.aduu-table td.aduu-muted,
+.aduu-muted {
+    color: var(--gray-500);
+}
+
+.dark .aduu-table td.aduu-muted,
+.dark .aduu-muted {
+    color: var(--gray-400);
+}
+
+.aduu-table td.aduu-pos,
+.aduu-pos {
+    color: var(--success-700);
+}
+
+.dark .aduu-table td.aduu-pos,
+.dark .aduu-pos {
+    color: var(--success-400);
+}
+
+.aduu-table td.aduu-neg,
+.aduu-neg {
+    color: var(--danger-700);
+}
+
+.dark .aduu-table td.aduu-neg,
+.dark .aduu-neg {
+    color: var(--danger-400);
+}
+
+.aduu-strong {
+    font-weight: var(--font-weight-semibold);
+}
+
+/* ------------------------------------------------------------------ *
+ * Empty state inside a section (drops the card-in-a-card chrome of
+ * <x-filament::empty-state>)
+ * ------------------------------------------------------------------ */
+
+.fi-empty-state.aduu-empty {
+    padding-block: calc(var(--spacing) * 8);
+    background-color: transparent;
+    box-shadow: none;
+}
+
+.fi-empty-state.aduu-empty .fi-empty-state-footer:empty {
+    display: none;
+}
+
+.dark .fi-empty-state.aduu-empty .fi-empty-state-heading {
+    color: var(--color-white);
+}
+
+.dark .fi-empty-state.aduu-empty .fi-empty-state-description {
+    color: var(--gray-400);
+}
+
+/* ------------------------------------------------------------------ *
+ * Charts
+ * ------------------------------------------------------------------ */
+
+/*
+ * Bar charts with a $maxHeight (and maintainAspectRatio: false) fill the
+ * card's width: the container needs a height, which the inline max-height
+ * set from the widget then caps.
+ */
+.fi-wi-chart .fi-wi-chart-canvas-ctn.fi-wi-chart-canvas-ctn-no-aspect-ratio[data-chart-type='bar'] {
+    height: 100vh;
+    position: relative;
+}
+
+/* ------------------------------------------------------------------ *
+ * Resource tables on phones
+ * ------------------------------------------------------------------ */
+
+/*
+ * Detail folded into a column's description on phones (PhoneDetail helper).
+ * The columns it stands in for use visibleFrom('md'), so hide it from md.
+ */
+@media (min-width: 48rem) {
+    .aduu-phone-only {
+        display: none;
+    }
+}
+
+.aduu-inline-badge {
+    vertical-align: middle;
+}
+
+/* Description lines may wrap (table bodies are nowrap by default). */
+.fi-ta-table .fi-ta-text-description {
+    white-space: normal;
+}
+
+/* ------------------------------------------------------------------ *
+ * Rows, lists and small text blocks (stock count, recall)
+ * ------------------------------------------------------------------ */
+
+/* Two groups pushed apart (title left, actions right); wraps on phones. */
+.aduu-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+}
+
+.aduu-split > * {
+    min-width: 0;
+}
+
+/* One input that grows plus a button beside it; stacks when too narrow. */
+.aduu-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: calc(var(--spacing) * 3);
+}
+
+.aduu-inline-form > .aduu-field {
+    flex: 1 1 14rem;
+    max-width: 32rem;
+}
+
+/* Padded block inside an .aduu-flush section. */
+.aduu-pad {
+    padding: calc(var(--spacing) * 4);
+}
+
+@media (min-width: 40rem) {
+    .aduu-pad {
+        padding: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+    }
+}
+
+/* Hairline above a block inside an .aduu-flush section. */
+.aduu-divider-top {
+    border-top: 1px solid var(--gray-200);
+}
+
+.dark .aduu-divider-top {
+    border-top-color: color-mix(in oklab, var(--color-white) 10%, transparent);
+}
+
+.aduu-title {
+    font-size: var(--text-sm);
+    line-height: calc(var(--spacing) * 6);
+    font-weight: var(--font-weight-semibold);
+    color: var(--gray-950);
+    overflow-wrap: anywhere;
+}
+
+.aduu-title-lg {
+    font-size: 1rem;
+}
+
+.dark .aduu-title {
+    color: var(--color-white);
+}
+
+.aduu-subheading {
+    font-size: var(--text-sm);
+    line-height: calc(var(--spacing) * 6);
+    font-weight: var(--font-weight-semibold);
+    color: var(--gray-950);
+}
+
+.dark .aduu-subheading {
+    color: var(--color-white);
+}
+
+/* Divided list of rows (session list). Use inside an .aduu-flush section. */
+.aduu-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.aduu-list-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    padding: calc(var(--spacing) * 4);
+}
+
+.aduu-list-item > * {
+    min-width: 0;
+}
+
+.aduu-list-item + .aduu-list-item {
+    border-top: 1px solid var(--gray-200);
+}
+
+.dark .aduu-list-item + .aduu-list-item {
+    border-top-color: color-mix(in oklab, var(--color-white) 5%, transparent);
+}
+
+@media (min-width: 40rem) {
+    .aduu-list-item {
+        padding-inline: calc(var(--spacing) * 6);
+    }
+}
+
+/* Label / value facts: two per row on phones, four from tablet up. */
+.aduu-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(var(--spacing) * 4);
+    margin: 0;
+}
+
+@media (min-width: 48rem) {
+    .aduu-facts {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.aduu-fact {
+    display: grid;
+    row-gap: calc(var(--spacing) * 1);
+    min-width: 0;
+}
+
+.aduu-fact dt {
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    font-weight: var(--font-weight-medium);
+    color: var(--gray-500);
+}
+
+.aduu-fact dd {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    color: var(--gray-950);
+    overflow-wrap: anywhere;
+}
+
+.dark .aduu-fact dt {
+    color: var(--gray-400);
+}
+
+.dark .aduu-fact dd {
+    color: var(--color-white);
+}
+
+/* Progress bar: set the width of the inner element inline. */
+.aduu-progress {
+    height: calc(var(--spacing) * 2);
+    border-radius: 9999px;
+    background-color: var(--gray-200);
+    overflow: hidden;
+}
+
+.aduu-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--primary-600);
+}
+
+.dark .aduu-progress {
+    background-color: color-mix(in oklab, var(--color-white) 10%, transparent);
+}
+
+.dark .aduu-progress > span {
+    background-color: var(--primary-500);
+}
+
+/* Checkbox with its label on one line. */
+.aduu-check {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    min-height: calc(var(--spacing) * 9);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--gray-950);
+}
+
+.dark .aduu-check {
+    color: var(--color-white);
+}
+
+.aduu-error {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--danger-700);
+}
+
+.dark .aduu-error {
+    color: var(--danger-400);
+}
+
+/* ------------------------------------------------------------------ *
+ * Stock count sheet: one block per line, built for a phone in one hand
+ * ------------------------------------------------------------------ */
+
+.aduu-count-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        'info   status'
+        'system system'
+        'count  count'
+        'note   note';
+    gap: calc(var(--spacing) * 3);
+    align-items: start;
+    padding: calc(var(--spacing) * 4);
+}
+
+.aduu-count-line + .aduu-count-line {
+    border-top: 1px solid var(--gray-200);
+}
+
+.dark .aduu-count-line + .aduu-count-line {
+    border-top-color: color-mix(in oklab, var(--color-white) 5%, transparent);
+}
+
+.aduu-count-info {
+    grid-area: info;
+    min-width: 0;
+}
+
+.aduu-count-status {
+    grid-area: status;
+    justify-self: end;
+}
+
+.aduu-count-system {
+    grid-area: system;
+}
+
+.aduu-count-entry {
+    grid-area: count;
+}
+
+.aduu-count-note {
+    grid-area: note;
+}
+
+/* The figure being typed: large, and never below 16px (no iOS zoom). */
+.aduu-count-entry .fi-input {
+    padding-block: calc(var(--spacing) * 2.5);
+    font-size: var(--text-xl);
+    line-height: 1.4;
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.aduu-count-note .fi-input {
+    font-size: 1rem;
+}
+
+@media (min-width: 48rem) {
+    .aduu-count-line {
+        grid-template-columns: minmax(0, 2fr) 7rem 9rem minmax(0, 1.5fr) 8rem;
+        grid-template-areas: 'info system count note status';
+        align-items: center;
+        gap: calc(var(--spacing) * 4);
+        padding-inline: calc(var(--spacing) * 6);
+    }
+
+    .aduu-count-note .fi-input {
+        font-size: var(--text-sm);
+    }
+}
+
+/* The <form> of a count line is transparent to the line's grid. */
+.aduu-count-form {
+    display: contents;
+}
+
+.aduu-stack-xs {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    row-gap: calc(var(--spacing) * 1);
+}

@@ -8,6 +8,7 @@ class StockCountItem extends Model
 {
     protected $fillable = [
         'session_id',
+        'product_id',
         'batch_id',
         'system_quantity',
         'counted_quantity',
@@ -26,9 +27,21 @@ class StockCountItem extends Model
         return $this->belongsTo(StockCountSession::class, 'session_id');
     }
 
+    public function product()
+    {
+        return $this->belongsTo(Product::class)->withTrashed();
+    }
+
+    /** Null for the product's "unbatched" line. */
     public function batch()
     {
-        return $this->belongsTo(Batch::class)->with('product');
+        return $this->belongsTo(Batch::class)->withTrashed();
+    }
+
+    /** True when this line counts the product's stock that is not in any lot. */
+    public function getIsUnbatchedAttribute(): bool
+    {
+        return $this->batch_id === null;
     }
 
     public function getStatusAttribute(): string

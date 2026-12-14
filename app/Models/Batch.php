@@ -2,14 +2,14 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 
 class Batch extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'product_id',
@@ -33,30 +33,37 @@ class Batch extends Model
     protected static function booted(): void
     {
         static::creating(function (self $batch) {
-            if (Auth::check()) {
+            if (! $batch->created_by && Auth::check()) {
                 $batch->created_by = Auth::id();
             }
         });
 
-        static::created(function (self $batch) {
-            // Skip during seeding/testing to avoid unwanted movements
-            if (App::runningUnitTests()) {
-                return;
-            }
+        // Stock is never changed from a model event: creating a batch goes
+        // through StockMovementService::createBatch(), which writes the movement.
 
-            if ($batch->quantity > 0) {
-                StockMovement::create([
-                    'product_id'      => $batch->product_id,
-                    'batch_id'        => $batch->id,
-                    'user_id'         => Auth::id() ?: null,
-                    'type'            => 'initial',
-                    'quantity_before' => 0,
-                    'quantity_after'  => $batch->quantity,
-                    'quantity_change' => $batch->quantity,
-                    'note'            => 'Initial stock — lot ' . $batch->lot_number,
-                ]);
+        // Quantity and product only change through the service (updateQuietly),
+        // so a plain save can never move stock without a movement row.
+        static::updating(function (self $batch) {
+            foreach (['quantity', 'product_id'] as $locked) {
+                if ($batch->isDirty($locked)) {
+                    $batch->{$locked} = $batch->getOriginal($locked);
+                }
             }
         });
+
+        // A lot that still holds stock cannot be archived; the stock would
+        // silently turn into "unbatched" stock and lose its expiry date.
+        static::deleting(function (self $batch) {
+            // Read the stored quantity: the instance may be stale.
+            if (! $batch->isForceDeleting() && (int) static::withTrashed()->whereKey($batch->getKey())->value('quantity') > 0) {
+                return false;
+            }
+        });
+    }
+
+    public function isExpired(): bool
+    {
+        return $this->expiry_date !== null && $this->expiry_date->lt(\App\Support\LocalTime::today());
     }
 
     public function product()
@@ -82,12 +89,39 @@ class Batch extends Model
     public function scopeExpiringSoon($query, int $days = 90)
     {
         return $query->whereNotNull('expiry_date')
-            ->whereDate('expiry_date', '<=', now()->addDays($days))
-            ->whereDate('expiry_date', '>=', now());
+            ->whereDate('expiry_date', '<=', \App\Support\LocalTime::today()->addDays($days))
+            ->whereDate('expiry_date', '>=', \App\Support\LocalTime::today());
     }
 
     public function scopeInStock($query)
     {
         return $query->where('quantity', '>', 0);
+    }
+
+    /** Lots whose expiry date has passed (a lot is still usable on its expiry day). */
+    public function scopeExpired($query)
+    {
+        return $query->whereNotNull('expiry_date')
+            ->whereDate('expiry_date', '<', \App\Support\LocalTime::today());
+    }
+
+    public function scopeNotExpired($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('expiry_date')
+                ->orWhereDate('expiry_date', '>=', \App\Support\LocalTime::today());
+        });
+    }
+
+    /**
+     * First-expiry-first-out order, lots without an expiry date last.
+     * (MySQL sorts NULL first ascending, so the NULL flag is ordered explicitly.)
+     */
+    public function scopeFefo($query)
+    {
+        return $query
+            ->orderByRaw('CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('expiry_date')
+            ->orderBy('id');
     }
 }

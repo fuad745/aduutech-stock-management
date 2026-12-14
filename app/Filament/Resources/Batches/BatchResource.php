@@ -7,9 +7,13 @@ use App\Filament\Resources\Batches\Pages\EditBatch;
 use App\Filament\Resources\Batches\Pages\ListBatches;
 use App\Filament\Resources\Batches\Pages\ViewBatch;
 use App\Filament\Support\FormattedNumberInput;
+use App\Filament\Support\PhoneDetail;
+use App\Filament\Support\StockMovementForm;
 use App\Models\Batch;
+use App\Services\StockMovementService;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
@@ -23,6 +27,8 @@ use Filament\Tables\Table;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Validation\Rules\Unique;
+use UnitEnum;
 
 class BatchResource extends Resource
 {
@@ -32,7 +38,7 @@ class BatchResource extends Resource
 
     protected static ?string $navigationLabel = 'Batches';
 
-    protected static ?string $navigationGroup = 'Inventory';
+    protected static string|UnitEnum|null $navigationGroup = 'Inventory';
 
     protected static ?int $navigationSort = 2;
 
@@ -46,30 +52,41 @@ class BatchResource extends Resource
                 ->relationship('product', 'product_name')
                 ->searchable()
                 ->preload()
-                ->required(),
+                ->required()
+                ->live()
+                // A lot cannot be moved to another product once it exists.
+                ->disabledOn('edit'),
 
             TextInput::make('lot_number')
-                ->label('Lot Number')
+                ->label('Lot number')
                 ->required()
-                ->maxLength(255),
+                ->maxLength(255)
+                ->unique(
+                    ignoreRecord: true,
+                    modifyRuleUsing: fn (Unique $rule, $get) => $rule->where('product_id', $get('product_id')),
+                )
+                ->validationMessages([
+                    'unique' => 'This lot number already exists for this product (archived lots included). To add stock to it, record a "Restock / stock in" movement against that lot.',
+                ]),
 
             DatePicker::make('expiry_date')
-                ->label('Expiry Date'),
+                ->label('Expiry date'),
 
             DatePicker::make('received_date')
-                ->label('Received Date'),
+                ->label('Received date'),
 
             TextInput::make('supplier')
                 ->label('Supplier')
                 ->maxLength(255),
 
             FormattedNumberInput::make('landed_cost', allowDecimals: true, min: 0)
-                ->label('Landed Cost (ETB)'),
+                ->label('Landed cost')
+                ->prefix('ETB'),
 
             Select::make('storage_condition')
-                ->label('Storage Condition')
+                ->label('Storage condition')
                 ->options([
-                    'Room Temperature' => 'Room Temperature',
+                    'Room Temperature' => 'Room temperature',
                     'Refrigerated 2-8°C' => 'Refrigerated 2-8°C',
                     'Frozen -20°C' => 'Frozen -20°C',
                     'Controlled' => 'Controlled',
@@ -78,60 +95,128 @@ class BatchResource extends Resource
             FormattedNumberInput::make('quantity', allowDecimals: false, min: 0)
                 ->label('Quantity')
                 ->required()
-                ->default(0),
+                ->default(0)
+                // Editable when the lot is created only. Afterwards the
+                // quantity changes through movements or a stock count, so
+                // every change has a ledger entry.
+                ->disabledOn('edit')
+                ->helperText(fn (string $operation): ?string => $operation === 'edit'
+                    ? 'Locked so that every change is recorded. To change it, record a movement against this lot (Movements → Record movement) or run a stock count.'
+                    : null),
+
+            Radio::make('stock_mode')
+                ->label('Is this quantity already included in the product\'s stock?')
+                ->options([
+                    StockMovementService::BATCH_NEW_STOCK       => 'No, this is a new delivery',
+                    StockMovementService::BATCH_ALREADY_COUNTED => 'Yes, it is already on the shelf and counted',
+                ])
+                ->descriptions([
+                    StockMovementService::BATCH_NEW_STOCK       => 'The product\'s stock increases by this quantity.',
+                    StockMovementService::BATCH_ALREADY_COUNTED => 'The product\'s stock stays the same. This quantity is taken from its stock that is not in a lot yet and labelled with this lot number.',
+                ])
+                ->default(StockMovementService::BATCH_NEW_STOCK)
+                ->required()
+                ->live()
+                ->visibleOn('create')
+                ->helperText(function ($get): ?string {
+                    $product = StockMovementForm::findProduct($get('product_id'));
+
+                    if (! $product) {
+                        return null;
+                    }
+
+                    $s = app(StockMovementService::class)->stockBreakdown($product);
+
+                    return "{$product->product_name}: " . number_format($s['total']) . ' in stock, of which '
+                        . number_format($s['unbatched']) . ' not in a lot yet.';
+                })
+                ->columnSpanFull(),
         ]);
     }
 
     public static function table(Table $table): Table
     {
         return $table
-            ->defaultSort('expiry_date', 'asc')
+            // FEFO: earliest expiry first, lots without an expiry date last.
+            ->defaultSort(fn (Builder $query): Builder => $query->fefo())
             ->columns([
+                // Phones (below md) show Product (lot underneath), Expiry
+                // and In stock.
                 TextColumn::make('product.product_name')
                     ->label('Product')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->weight('medium')
+                    ->wrap()
+                    ->description(fn (Batch $record) => PhoneDetail::make(phone: [
+                        'Lot ' . $record->lot_number,
+                        PhoneDetail::badge(
+                            $record->expiry_date ? ($record->isExpired() ? 'Expired ' : 'Exp. ') . $record->expiry_date->format('M j, Y') : 'No expiry',
+                            match (true) {
+                                $record->expiry_date === null => 'gray',
+                                $record->isExpired() => 'danger',
+                                $record->expiry_date->lte(\App\Support\LocalTime::today()->addDays(30)) => 'warning',
+                                default => 'success',
+                            },
+                        ),
+                    ])),
 
                 TextColumn::make('lot_number')
-                    ->label('Lot Number')
-                    ->searchable(),
+                    ->label('Lot')
+                    ->searchable()
+                    ->visibleFrom('md'),
 
                 TextColumn::make('expiry_date')
-                    ->label('Expiry Date')
-                    ->date()
+                    ->label('Expiry')
+                    ->date('M j, Y')
+                    ->placeholder('No expiry')
                     ->badge()
                     ->color(fn ($record): string => match (true) {
                         $record->expiry_date === null             => 'gray',
-                        $record->expiry_date->isPast()            => 'danger',
-                        $record->expiry_date->diffInDays() <= 30  => 'warning',
+                        $record->isExpired()                      => 'danger',
+                        $record->expiry_date->lte(\App\Support\LocalTime::today()->addDays(30)) => 'warning',
                         default                                   => 'success',
                     })
-                    ->sortable(),
+                    ->tooltip(fn ($record): ?string => match (true) {
+                        $record->expiry_date === null             => null,
+                        $record->isExpired()                      => 'Expired',
+                        $record->expiry_date->lte(\App\Support\LocalTime::today()->addDays(30)) => 'Expires within 30 days',
+                        default                                   => null,
+                    })
+                    ->sortable()
+                    ->visibleFrom('md'),
 
                 TextColumn::make('quantity')
-                    ->label('Qty')
+                    ->label('In stock')
                     ->numeric()
+                    ->alignEnd()
                     ->sortable(),
 
                 TextColumn::make('supplier')
+                    ->label('Supplier')
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('received_date')
                     ->label('Received')
-                    ->date()
+                    ->date('M j, Y')
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('storage_condition')
                     ->label('Storage')
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('created_at')
-                    ->dateTime()
+                    ->label('Created')
+                    ->dateTime('M j, Y H:i')
                     ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('md'),
             ])
             ->filters([
                 SelectFilter::make('product_id')
@@ -141,7 +226,7 @@ class BatchResource extends Resource
                     ->preload(),
 
                 TernaryFilter::make('has_stock')
-                    ->label('Has Stock')
+                    ->label('Stock')
                     ->trueLabel('In stock')
                     ->falseLabel('Out of stock')
                     ->queries(
@@ -155,9 +240,12 @@ class BatchResource extends Resource
                     ->query(fn (Builder $q) => $q->expiringSoon(90)),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
-            ]);
+                ViewAction::make()->iconButton()->tooltip('View'),
+                EditAction::make()->iconButton()->tooltip('Edit'),
+            ])
+            ->emptyStateIcon('heroicon-o-archive-box')
+            ->emptyStateHeading('No batches yet')
+            ->emptyStateDescription('Add a batch to track a lot number and its expiry date.');
     }
 
     public static function getRelations(): array

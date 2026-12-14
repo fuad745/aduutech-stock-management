@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\Products\Tables;
 
 use App\Filament\Actions\AdjustStockAction;
+use App\Filament\Support\PhoneDetail;
+use App\Models\Product;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -15,34 +18,70 @@ use Filament\Tables\Filters\TernaryFilter;
 
 class ProductsTable
 {
+    /** Same threshold as the dashboard (InventoryStats::LOW_STOCK_THRESHOLD). */
+    public const LOW_STOCK_THRESHOLD = 5;
+
     public static function configure(Table $table): Table
     {
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
+                // Phones (below md) show Product + In stock; brand and model
+                // sit under the name, with the price added on phones.
                 TextColumn::make('product_name')
-                    ->searchable(),
-                TextColumn::make('brand')
-                    ->searchable(),
-                TextColumn::make('model')
-                    ->searchable(),
+                    ->label('Product')
+                    ->searchable(['product_name', 'brand', 'model'])
+                    ->sortable()
+                    ->weight('medium')
+                    ->wrap()
+                    ->description(fn (Product $record) => PhoneDetail::make(
+                        always: [$record->brand, $record->model],
+                        phone: [number_format((float) $record->price, 2) . ' ETB'],
+                    )),
+                TextColumn::make('type')
+                    ->label('Type')
+                    ->searchable()
+                    ->placeholder('—')
+                    ->visibleFrom('xl'),
+                TextColumn::make('quantity')
+                    ->label('In stock')
+                    ->numeric()
+                    ->sortable()
+                    ->alignEnd()
+                    ->badge()
+                    ->color(fn ($state): string => match (true) {
+                        (int) $state <= 0 => 'danger',
+                        (int) $state <= self::LOW_STOCK_THRESHOLD => 'warning',
+                        default => 'gray',
+                    })
+                    ->icon(fn ($state): ?string => match (true) {
+                        (int) $state <= 0 => 'heroicon-m-no-symbol',
+                        (int) $state <= self::LOW_STOCK_THRESHOLD => 'heroicon-m-exclamation-triangle',
+                        default => null,
+                    })
+                    ->tooltip(fn ($state): ?string => match (true) {
+                        (int) $state <= 0 => 'Out of stock',
+                        (int) $state <= self::LOW_STOCK_THRESHOLD => 'Low stock',
+                        default => null,
+                    }),
                 TextColumn::make('price')
+                    ->label('Price')
                     ->formatStateUsing(fn ($state): string => number_format((float) $state, 2) . ' ETB')
                     ->sortable()
-                    ->searchable(),
-                TextColumn::make('quantity')
-                    ->numeric()
-                    ->sortable(),
-                TextColumn::make('type')
-                    ->searchable(),
+                    ->alignEnd()
+                    ->visibleFrom('md'),
                 TextColumn::make('created_at')
-                    ->dateTime()
+                    ->label('Created')
+                    ->dateTime('M j, Y H:i')
                     ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('md'),
                 TextColumn::make('updated_at')
-                    ->dateTime()
+                    ->label('Updated')
+                    ->dateTime('M j, Y H:i')
                     ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('md'),
             ])
             ->filters([
             SelectFilter::make('brand')
@@ -64,7 +103,7 @@ class ProductsTable
                     blank: fn (Builder $query) => $query,
                 ),
             SelectFilter::make('stock')
-                ->label('Stock Status')
+                ->label('Stock status')
                 ->options([
                     'out' => 'Out of stock',
                     'low' => 'Low stock (≤ 5)',
@@ -72,7 +111,8 @@ class ProductsTable
                 ])
                 ->query(function (Builder $query, array $data): Builder {
                     return match ($data['value'] ?? null) {
-                        'out' => $query->where('quantity', '=', 0),
+                        // <= 0, like the dashboard's "Out of stock" stat that links here.
+                        'out' => $query->where('quantity', '<=', 0),
                         'low' => $query->whereBetween('quantity', [1, 5]),
                         'in' => $query->where('quantity', '>', 5),
                         default => $query,
@@ -80,14 +120,24 @@ class ProductsTable
                 }),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
-                AdjustStockAction::make(),
+                // Icon-only on phones, labelled from md up.
+                AdjustStockAction::make()
+                    ->button()
+                    ->outlined()
+                    ->size('sm')
+                    ->labeledFrom('md'),
+                ActionGroup::make([
+                    ViewAction::make(),
+                    EditAction::make(),
+                ])->tooltip('More actions'),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
                 ]),
-            ]);
+            ])
+            ->emptyStateIcon('heroicon-o-cube')
+            ->emptyStateHeading('No products yet')
+            ->emptyStateDescription('Add a product to start tracking its stock.');
     }
 }

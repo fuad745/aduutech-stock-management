@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Employees;
 
+use App\Enums\UserRole;
 use App\Filament\Resources\Employees\Pages\CreateEmployee;
 use App\Filament\Resources\Employees\Pages\EditEmployee;
 use App\Filament\Resources\Employees\Pages\ListEmployees;
@@ -13,13 +14,16 @@ use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -44,6 +48,25 @@ class EmployeeResource extends Resource
     protected static ?string $pluralModelLabel = 'Employees';
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    /**
+     * Employee accounts and their reports are admin-only. The policy
+     * (UserPolicy) already enforces this for every resource page and action;
+     * this is an explicit second check for navigation and direct URL access.
+     */
+    public static function canAccess(): bool
+    {
+        return (auth()->user()?->isAdmin() ?? false) && parent::canAccess();
+    }
+
+    /**
+     * True when the form is editing the account of the signed-in admin, who
+     * may not demote or deactivate themself (prevents locking everyone out).
+     */
+    public static function isOwnAccount(?User $record): bool
+    {
+        return $record !== null && auth()->id() !== null && (int) $record->getKey() === (int) auth()->id();
+    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -107,13 +130,36 @@ class EmployeeResource extends Resource
                         ->required(fn (string $operation): bool => $operation === 'create')
                         ->helperText(fn (string $operation): ?string => $operation === 'edit' ? 'Leave blank to keep the current password.' : null),
 
+                    Select::make('role')
+                        ->label('Role')
+                        ->options(UserRole::options())
+                        ->default(UserRole::Storekeeper->value)
+                        ->required()
+                        ->native(false)
+                        ->selectablePlaceholder(false)
+                        ->in(UserRole::values())
+                        ->disabled(fn (?User $record): bool => static::isOwnAccount($record))
+                        ->helperText(fn (?User $record): string => static::isOwnAccount($record)
+                            ? 'You cannot change your own role.'
+                            : 'Admin: full access. Storekeeper: manage stock, no deletes, no employee data. Viewer: read-only.'),
+
+                    Toggle::make('is_active')
+                        ->label('Active (can sign in)')
+                        ->default(true)
+                        ->inline(false)
+                        ->disabled(fn (?User $record): bool => static::isOwnAccount($record))
+                        ->helperText(fn (?User $record): string => static::isOwnAccount($record)
+                            ? 'You cannot deactivate your own account.'
+                            : 'Turn off to block sign-in without deleting the account or its history.'),
+
                     FileUpload::make('avatar')
                         ->label('Avatar')
-                        ->image()
+                        ->avatar()
+                        // avatar() accepts image/* (incl. SVG); narrow it to safe raster types.
+                        ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                        ->maxSize(1024)
                         ->directory('avatars')
                         ->disk('public')
-                        ->avatar()
-                        ->maxSize(2048)
                         ->visibility('public')
                         ->nullable(),
                 ]),
@@ -129,55 +175,87 @@ class EmployeeResource extends Resource
                     ->label('')
                     ->disk('public')
                     ->circular()
-                    ->defaultImageUrl(fn (User $record): string => 'https://ui-avatars.com/api/?name=' . urlencode($record->name) . '&color=7F9CF5&background=EBF4FF'),
+                    // Locally generated initials (data URI) — no third-party avatar service.
+                    ->defaultImageUrl(fn (User $record): string => $record->initialsAvatarDataUri())
+                    ->visibleFrom('md'),
 
+                // The email sits under the name so the list fits narrow screens.
                 TextColumn::make('name')
-                    ->searchable()
+                    ->searchable(['users.name', 'users.email'])
                     ->sortable()
-                    ->weight('semibold'),
+                    ->weight('semibold')
+                    ->wrap()
+                    ->description(fn (User $record) => \App\Filament\Support\PhoneDetail::make(
+                        always: [$record->email],
+                        phone: [
+                            \App\Filament\Support\PhoneDetail::badge(
+                                UserRole::tryFrom((string) $record->role)?->label() ?? 'Unknown',
+                                UserRole::tryFrom((string) $record->role)?->color() ?? 'gray',
+                            ),
+                            $record->is_active ? null : 'Inactive',
+                        ],
+                    )),
 
-                TextColumn::make('email')
-                    ->searchable()
-                    ->color('gray'),
+                TextColumn::make('role')
+                    ->label('Role')
+                    ->badge()
+                    ->sortable()
+                    ->formatStateUsing(fn (?string $state): string => UserRole::tryFrom((string) $state)?->label() ?? 'Unknown')
+                    ->color(fn (?string $state): string => UserRole::tryFrom((string) $state)?->color() ?? 'gray')
+                    ->visibleFrom('md'),
+
+                IconColumn::make('is_active')
+                    ->label('Active')
+                    ->boolean()
+                    ->alignCenter()
+                    ->sortable()
+                    ->visibleFrom('md'),
 
                 TextColumn::make('total_movements_count')
                     ->label('Movements')
-                    ->alignCenter()
+                    ->alignEnd()
                     ->sortable()
+                    ->visibleFrom('xl')
                     ->formatStateUsing(fn ($state): string => number_format((int) $state)),
 
                 TextColumn::make('total_stock_added')
-                    ->label('Stock Added')
-                    ->alignCenter()
+                    ->label('Stock added')
+                    ->alignEnd()
                     ->sortable()
+                    ->visibleFrom('2xl')
                     ->color('success')
                     ->formatStateUsing(fn ($state): string => '+' . number_format((int) $state)),
 
                 TextColumn::make('total_units_sold')
-                    ->label('Units Sold / Out')
-                    ->alignCenter()
+                    ->label('Units out')
+                    ->alignEnd()
                     ->sortable()
+                    ->visibleFrom('2xl')
                     ->color('warning')
                     ->formatStateUsing(fn ($state): string => number_format((int) $state)),
 
                 TextColumn::make('total_sales_value')
-                    ->label('Sales Revenue')
+                    ->label('Sales')
                     ->alignEnd()
                     ->sortable()
+                    ->visibleFrom('xl')
                     ->weight('semibold')
                     ->color('primary')
                     ->formatStateUsing(fn ($state): string => number_format((float) $state, 2) . ' ETB'),
 
                 TextColumn::make('last_movement_at')
-                    ->label('Last Activity')
-                    ->dateTime('M d, Y H:i')
+                    ->label('Last activity')
+                    ->dateTime('M j, Y H:i')
                     ->placeholder('No activity yet')
-                    ->sortable(),
+                    ->sortable()
+                    ->visibleFrom('2xl'),
             ])
             ->recordActions([
                 ViewAction::make()
                     ->label('Report')
-                    ->icon('heroicon-o-chart-bar'),
+                    ->icon('heroicon-o-chart-bar')
+                    ->iconButton()
+                    ->tooltip('Activity report'),
                 EditAction::make(),
             ]);
     }
@@ -186,7 +264,7 @@ class EmployeeResource extends Resource
     {
         return $schema->components([
             Section::make('Employee Profile')
-                ->columns(['default' => 1, 'sm' => 2, 'lg' => 4])
+                ->columns(['default' => 1, 'sm' => 2, 'lg' => 3])
                 ->schema([
                     ImageEntry::make('avatar_url')
                         ->label('')
@@ -198,6 +276,16 @@ class EmployeeResource extends Resource
                         ->weight('bold'),
                     TextEntry::make('email')
                         ->label('Email'),
+                    TextEntry::make('role')
+                        ->label('Role')
+                        ->badge()
+                        ->formatStateUsing(fn (?string $state): string => UserRole::tryFrom((string) $state)?->label() ?? 'Unknown')
+                        ->color(fn (?string $state): string => UserRole::tryFrom((string) $state)?->color() ?? 'gray'),
+                    TextEntry::make('is_active')
+                        ->label('Status')
+                        ->badge()
+                        ->formatStateUsing(fn ($state): string => $state ? 'Active' : 'Deactivated')
+                        ->color(fn ($state): string => $state ? 'success' : 'danger'),
                     TextEntry::make('created_at')
                         ->label('Joined')
                         ->date('M d, Y'),

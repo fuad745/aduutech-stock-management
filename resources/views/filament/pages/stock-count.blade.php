@@ -1,207 +1,391 @@
 <x-filament-panels::page>
+    @php
+        $canManage = $this->canManage();
+        $activeSession = $this->getActiveSession();
 
-    {{-- Header actions --}}
-    <div class="flex items-center justify-between mb-2">
-        <div></div>
-        <button
-            wire:click="$set('showNewSessionForm', true)"
-            class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-lg transition-colors"
-        >
-            + Start New Count
-        </button>
-    </div>
-
-    {{-- New session form --}}
-    @if ($showNewSessionForm)
-        <x-filament::section heading="New Stock Count Session">
-            <form wire:submit.prevent="startNewSession" class="flex flex-wrap gap-4 items-end">
-                <div class="flex-1 min-w-[220px]">
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        Session Name
-                    </label>
-                    <input
-                        type="text"
-                        wire:model="newSessionName"
-                        placeholder="e.g. November 2026 Count"
-                        class="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:border-transparent"
-                    />
-                    @error('newSessionName')
-                        <p class="mt-1 text-xs text-red-600 dark:text-red-400">{{ $message }}</p>
-                    @enderror
-                </div>
-                <div class="flex gap-2">
-                    <button type="submit" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium rounded-lg transition-colors">
-                        Start Count
-                    </button>
-                    <button type="button" wire:click="$set('showNewSessionForm', false)" class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                        Cancel
-                    </button>
-                </div>
-            </form>
-        </x-filament::section>
-    @endif
-
-    {{-- Active session count sheet --}}
-    @php $activeSession = $this->getActiveSession(); @endphp
+        $statusLabels = [
+            \App\Models\StockCountSession::STATUS_IN_PROGRESS => 'In progress',
+            \App\Models\StockCountSession::STATUS_COMPLETED => 'Completed',
+            \App\Models\StockCountSession::STATUS_CANCELLED => 'Cancelled',
+        ];
+        $statusColors = [
+            \App\Models\StockCountSession::STATUS_IN_PROGRESS => 'warning',
+            \App\Models\StockCountSession::STATUS_COMPLETED => 'success',
+            \App\Models\StockCountSession::STATUS_CANCELLED => 'gray',
+        ];
+    @endphp
 
     @if ($activeSession)
-        <x-filament::section>
-            <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
-                <div>
-                    <h3 class="text-base font-semibold text-gray-900 dark:text-white">{{ $activeSession->name }}</h3>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ $activeSession->items->count() }} batches to count
-                        · {{ $activeSession->items->whereNotNull('counted_quantity')->count() }} counted
-                    </span>
+        {{-- ============================================================
+             Counting sheet for the opened session
+             ============================================================ --}}
+        @php
+            $inProgress = $activeSession->isInProgress();
+            $editable = $inProgress && $canManage;
+
+            $total = $activeSession->items->count();
+            $counted = $activeSession->items->whereNotNull('counted_quantity')->count();
+            $percent = $total > 0 ? (int) round($counted / $total * 100) : 0;
+
+            // While in progress, completing posts "counted − live quantity".
+            $differing = $activeSession->items
+                ->filter(fn ($item) => (int) (($inProgress ? $item->live_discrepancy : $item->discrepancy) ?? 0) !== 0)
+                ->count();
+            $uncounted = $total - $counted;
+
+            $completeConfirm = ($differing === 0
+                    ? 'Complete this count? No counted line differs from the system, so stock will not change.'
+                    : "Complete this count? {$differing} " . ($differing === 1 ? 'line differs' : 'lines differ') . ' from the system and will be adjusted to the counted quantity.')
+                . ($uncounted > 0 ? " {$uncounted} " . ($uncounted === 1 ? 'line has' : 'lines have') . ' not been counted and will be left unchanged.' : '')
+                . ' This cannot be undone.';
+        @endphp
+
+        <div>
+            <x-filament::button
+                color="gray"
+                icon="heroicon-m-arrow-left"
+                wire:click="$set('activeSessionId', null)"
+            >
+                All stock counts
+            </x-filament::button>
+        </div>
+
+        <x-filament::section class="aduu-flush">
+            <div class="aduu-pad aduu-stack-sm">
+                <div class="aduu-split">
+                    <div>
+                        <h2 class="aduu-title aduu-title-lg">{{ $activeSession->name }}</h2>
+                        <p class="aduu-hint">
+                            <span class="aduu-num">{{ number_format($counted) }} of {{ number_format($total) }} counted</span>
+                            @if ($counted > 0)
+                                · <span class="aduu-num">{{ number_format($differing) }}</span>
+                                {{ $differing === 1 ? 'difference' : 'differences' }}
+                            @endif
+                        </p>
+                    </div>
+
+                    <x-filament::badge :color="$statusColors[$activeSession->status] ?? 'gray'">
+                        {{ $statusLabels[$activeSession->status] ?? ucfirst((string) $activeSession->status) }}
+                    </x-filament::badge>
                 </div>
-                <div class="flex gap-2">
-                    @if ($activeSession->status !== 'completed')
-                        <button
+
+                <div
+                    class="aduu-progress"
+                    role="progressbar"
+                    aria-label="Lines counted"
+                    aria-valuemin="0"
+                    aria-valuemax="{{ $total }}"
+                    aria-valuenow="{{ $counted }}"
+                >
+                    <span style="width: {{ $percent }}%"></span>
+                </div>
+
+                @if ($editable)
+                    <div class="aduu-actions">
+                        <x-filament::button
+                            icon="heroicon-m-check"
                             wire:click="completeSession({{ $activeSession->id }})"
-                            wire:confirm="Complete this count? All discrepancies will create adjustment movements."
-                            class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors"
+                            wire:confirm="{{ $completeConfirm }}"
                         >
-                            Complete Count
-                        </button>
-                    @endif
-                    <button wire:click="$set('activeSessionId', null)" class="px-3 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                        Close
-                    </button>
-                </div>
+                            Complete count
+                        </x-filament::button>
+
+                        <x-filament::button
+                            color="danger"
+                            outlined
+                            wire:click="cancelSession({{ $activeSession->id }})"
+                            wire:confirm="Cancel this count? Everything entered so far is discarded and stock is not changed."
+                        >
+                            Cancel count
+                        </x-filament::button>
+                    </div>
+
+                    <p class="aduu-hint">
+                        Each line is saved when you leave its field. Lines left blank are not adjusted.
+                    </p>
+                @elseif ($inProgress)
+                    <p class="aduu-hint">You can view this count, but only storekeepers and admins can enter quantities.</p>
+                @endif
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm text-left">
-                    <thead>
-                        <tr class="border-b border-gray-200 dark:border-gray-700">
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300">Product</th>
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300">Lot</th>
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300">Expiry</th>
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300 text-center">System Qty</th>
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300 text-center">Counted Qty</th>
-                            <th class="py-3 pr-3 font-semibold text-gray-700 dark:text-gray-300 text-center">Discrepancy</th>
-                            <th class="py-3 font-semibold text-gray-700 dark:text-gray-300">Note</th>
-                        </tr>
-                    </thead>
-                    <tbody>
+            @if ($total === 0)
+                <div class="aduu-divider-top">
+                    <x-filament::empty-state
+                        class="aduu-empty"
+                        icon="heroicon-o-clipboard-document-check"
+                        icon-color="gray"
+                        heading="Nothing to count"
+                        description="There were no products when this count was started."
+                    />
+                </div>
+            @else
+                <div x-data="{ q: '', todo: false }">
+                    <div class="aduu-pad aduu-divider-top aduu-inline-form">
+                        <div class="aduu-field">
+                            <label class="aduu-label" for="stock-count-filter">Find a product</label>
+                            <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
+                                <x-filament::input
+                                    type="search"
+                                    id="stock-count-filter"
+                                    x-model.debounce.150ms="q"
+                                    placeholder="Product name or lot number"
+                                    autocomplete="off"
+                                />
+                            </x-filament::input.wrapper>
+                        </div>
+
+                        <label class="aduu-check">
+                            <x-filament::input.checkbox x-model="todo" />
+                            <span>Only lines not counted yet</span>
+                        </label>
+                    </div>
+
+                    <div class="aduu-divider-top">
                         @foreach ($activeSession->items as $item)
                             @php
-                                $status = $item->status;
-                                $discColor = match($status) {
-                                    'match'     => 'text-green-600 dark:text-green-400',
-                                    'short'     => 'text-red-600 dark:text-red-400',
-                                    'over'      => 'text-blue-600 dark:text-blue-400',
-                                    default     => 'text-gray-400 dark:text-gray-500',
-                                };
+                                $batch = $item->batch;
+                                $productName = $item->product?->product_name ?? 'Deleted product';
+                                $system = $inProgress ? ($item->live_quantity ?? $item->system_quantity) : $item->system_quantity;
+                                $diff = $inProgress ? ($item->live_discrepancy ?? $item->discrepancy) : $item->discrepancy;
+                                $isCounted = $item->counted_quantity !== null;
+                                $gone = $inProgress && $item->live_quantity === null;
+                                $expired = $batch && $batch->isExpired();
+                                $inputId = 'stock-count-line-' . $item->id;
                             @endphp
-                            <tr class="border-b border-gray-100 dark:border-gray-800">
-                                <td class="py-2 pr-3 text-gray-900 dark:text-white text-xs font-medium">
-                                    {{ $item->batch?->product?->product_name ?? '—' }}
-                                </td>
-                                <td class="py-2 pr-3 text-xs text-gray-600 dark:text-gray-300 font-mono">
-                                    {{ $item->batch?->lot_number ?? '—' }}
-                                </td>
-                                <td class="py-2 pr-3 text-xs text-gray-500 dark:text-gray-400">
-                                    {{ $item->batch?->expiry_date?->format('d/m/Y') ?? '—' }}
-                                </td>
-                                <td class="py-2 pr-3 text-center font-semibold text-gray-900 dark:text-white text-xs">
-                                    {{ $item->system_quantity }}
-                                </td>
-                                <td class="py-2 pr-3 text-center">
-                                    @if ($activeSession->status !== 'completed')
-                                        <input
-                                            type="text"
-                                            inputmode="numeric"
-                                            value="{{ $item->counted_quantity !== null ? number_format($item->counted_quantity) : '' }}"
-                                            placeholder="—"
-                                            x-on:input="
-                                                let raw = $el.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
-                                                $el.value = raw.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-                                            "
-                                            class="w-24 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs text-center bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-1 focus:ring-amber-500 focus:border-transparent"
-                                            wire:change="saveCount({{ $item->id }}, $event.target.value.replace(/,/g, '') === '' ? null : parseInt($event.target.value.replace(/,/g, '')), null)"
-                                        />
-                                    @else
-                                        <span class="text-xs font-medium text-gray-900 dark:text-white">{{ $item->counted_quantity !== null ? number_format($item->counted_quantity) : '—' }}</span>
+
+                            <div
+                                class="aduu-count-line"
+                                wire:key="count-line-{{ $item->id }}"
+                                data-search="{{ mb_strtolower($productName . ' ' . ($batch?->lot_number ?? '')) }}"
+                                data-counted="{{ $isCounted ? '1' : '0' }}"
+                                x-show="(q.trim() === '' || $el.dataset.search.includes(q.trim().toLowerCase())) && (! todo || $el.dataset.counted === '0')"
+                            >
+                                <div class="aduu-count-info">
+                                    <div class="aduu-title aduu-title-lg">{{ $productName }}</div>
+                                    <div class="aduu-hint">
+                                        @if ($item->is_unbatched)
+                                            No lot
+                                        @else
+                                            Lot {{ $batch?->lot_number ?? 'deleted' }}
+                                            @if ($batch?->expiry_date)
+                                                · expires {{ $batch->expiry_date->format('M j, Y') }}
+                                            @elseif ($batch)
+                                                · no expiry date
+                                            @endif
+                                        @endif
+                                    </div>
+                                    @if ($expired || $gone)
+                                        <div class="aduu-actions">
+                                            @if ($expired)
+                                                <x-filament::badge color="danger" size="sm">Expired</x-filament::badge>
+                                            @endif
+                                            @if ($gone)
+                                                <x-filament::badge color="gray" size="sm">Removed since the count started</x-filament::badge>
+                                            @endif
+                                        </div>
                                     @endif
-                                </td>
-                                <td class="py-2 pr-3 text-center text-xs font-bold {{ $discColor }}">
-                                    @if ($item->discrepancy !== null)
-                                        {{ $item->discrepancy > 0 ? '+' : '' }}{{ $item->discrepancy }}
+                                </div>
+
+                                <div class="aduu-count-status">
+                                    @if (! $isCounted)
+                                        <x-filament::badge color="gray">Not counted</x-filament::badge>
+                                    @elseif ((int) $diff === 0)
+                                        <x-filament::badge color="success" icon="heroicon-m-check">Matches</x-filament::badge>
+                                    @elseif ($diff > 0)
+                                        <x-filament::badge color="warning">+{{ number_format($diff) }} over</x-filament::badge>
                                     @else
-                                        —
+                                        <x-filament::badge color="danger">−{{ number_format(abs($diff)) }} short</x-filament::badge>
                                     @endif
-                                </td>
-                                <td class="py-2 text-xs text-gray-500 dark:text-gray-400">
-                                    {{ $item->note ?? '' }}
-                                </td>
-                            </tr>
+                                </div>
+
+                                <div class="aduu-count-system aduu-hint">
+                                    In system: <span class="aduu-num aduu-strong">{{ number_format((int) $system) }}</span>
+                                    @unless ($editable)
+                                        · Counted:
+                                        <span class="aduu-num aduu-strong">{{ $isCounted ? number_format((int) $item->counted_quantity) : '—' }}</span>
+                                    @endunless
+                                </div>
+
+                                @if ($editable)
+                                    <form
+                                        class="aduu-count-form"
+                                        x-data="{
+                                            count: @js($isCounted ? (string) $item->counted_quantity : ''),
+                                            note: @js((string) $item->note),
+                                            sent: null,
+                                            save() {
+                                                const signature = this.count + '|' + this.note
+                                                if (signature === this.sent) return
+                                                this.sent = signature
+                                                $wire.saveCount(@js($item->id), this.count, this.note)
+                                            },
+                                        }"
+                                        x-on:submit.prevent="save()"
+                                    >
+                                        <div class="aduu-count-entry aduu-field">
+                                        <label class="aduu-label" for="{{ $inputId }}">Counted</label>
+                                        <x-filament::input.wrapper :valid="! $errors->has('count.' . $item->id)">
+                                            <x-filament::input
+                                                type="text"
+                                                inputmode="numeric"
+                                                pattern="[0-9,]*"
+                                                autocomplete="off"
+                                                enterkeyhint="done"
+                                                id="{{ $inputId }}"
+                                                x-model="count"
+                                                x-on:change="save()"
+                                                placeholder="0"
+                                            />
+                                        </x-filament::input.wrapper>
+                                        @error('count.' . $item->id)
+                                            <p class="aduu-error">{{ $message }}</p>
+                                        @enderror
+
+                                        </div>
+
+                                        <div class="aduu-count-note aduu-field">
+                                        <label class="aduu-label" for="{{ $inputId }}-note">Note (optional)</label>
+                                        <x-filament::input.wrapper :valid="! $errors->has('note.' . $item->id)">
+                                            <x-filament::input
+                                                type="text"
+                                                maxlength="255"
+                                                autocomplete="off"
+                                                enterkeyhint="done"
+                                                id="{{ $inputId }}-note"
+                                                x-model="note"
+                                                x-on:change="save()"
+                                                placeholder="e.g. damaged box"
+                                            />
+                                        </x-filament::input.wrapper>
+                                        @error('note.' . $item->id)
+                                            <p class="aduu-error">{{ $message }}</p>
+                                        @enderror
+                                        </div>
+                                    </form>
+                                @elseif (filled($item->note))
+                                    <div class="aduu-count-note aduu-hint">Note: {{ $item->note }}</div>
+                                @endif
+                            </div>
                         @endforeach
-                    </tbody>
-                </table>
-            </div>
+                    </div>
+                </div>
+            @endif
+        </x-filament::section>
+    @else
+        {{-- ============================================================
+             Start / resume, and the list of counts
+             ============================================================ --}}
+        @php
+            $inProgressSession = $this->getInProgressSession();
+            $sessions = $this->getSessions();
+        @endphp
+
+        @if ($inProgressSession)
+            <x-filament::section
+                heading="Count in progress"
+                description="Only one stock count can be open at a time. Complete or cancel it before starting another."
+            >
+                <div class="aduu-split">
+                    <div>
+                        <div class="aduu-title aduu-title-lg">{{ $inProgressSession->name }}</div>
+                        <div class="aduu-hint">Started {{ \App\Filament\Support\PhoneDetail::dateTime($inProgressSession->created_at) }}</div>
+                    </div>
+
+                    <x-filament::button
+                        icon="heroicon-m-arrow-right"
+                        icon-position="after"
+                        wire:click="openSession({{ $inProgressSession->id }})"
+                    >
+                        {{ $canManage ? 'Resume count' : 'View count' }}
+                    </x-filament::button>
+                </div>
+            </x-filament::section>
+        @elseif ($canManage)
+            <x-filament::section
+                heading="Start a stock count"
+                description="Creates a counting sheet with one line for every lot in stock, plus one line per product for stock that is not in a lot."
+            >
+                <div class="aduu-stack-sm">
+                <form wire:submit="startNewSession" class="aduu-inline-form">
+                    <div class="aduu-field">
+                        <label class="aduu-label" for="stock-count-name">Name</label>
+                        <x-filament::input.wrapper :valid="! $errors->has('newSessionName')">
+                            <x-filament::input
+                                type="text"
+                                id="stock-count-name"
+                                wire:model="newSessionName"
+                                placeholder="e.g. December 2026 count"
+                                maxlength="255"
+                                autocomplete="off"
+                            />
+                        </x-filament::input.wrapper>
+                    </div>
+
+                    <x-filament::button type="submit" icon="heroicon-m-plus" wire:target="startNewSession">
+                        Start count
+                    </x-filament::button>
+                </form>
+
+                @error('newSessionName')
+                    <p class="aduu-error">{{ $message }}</p>
+                @enderror
+                </div>
+            </x-filament::section>
+        @endif
+
+        <x-filament::section heading="Stock counts" class="aduu-flush">
+            @if ($sessions->isEmpty())
+                <x-filament::empty-state
+                    class="aduu-empty"
+                    icon="heroicon-o-clipboard-document-check"
+                    icon-color="gray"
+                    heading="No stock counts yet"
+                    :description="$canManage
+                        ? 'Start a count above to check the shelves against the system.'
+                        : 'Counts started by a storekeeper or admin will appear here.'"
+                />
+            @else
+                <ul class="aduu-list">
+                    @foreach ($sessions as $session)
+                        @php $isOpen = $session->isInProgress(); @endphp
+                        <li class="aduu-list-item" wire:key="count-session-{{ $session->id }}">
+                            <div class="aduu-stack-xs">
+                                <div class="aduu-actions">
+                                    <span class="aduu-title">{{ $session->name }}</span>
+                                    <x-filament::badge :color="$statusColors[$session->status] ?? 'gray'" size="sm">
+                                        {{ $statusLabels[$session->status] ?? ucfirst((string) $session->status) }}
+                                    </x-filament::badge>
+                                </div>
+
+                                <div class="aduu-hint">
+                                    Started {{ \App\Filament\Support\PhoneDetail::dateTime($session->created_at) }}
+                                    @if ($session->creator)
+                                        by {{ $session->creator->name }}
+                                    @endif
+                                    @if ($session->completed_at)
+                                        · completed {{ \App\Filament\Support\PhoneDetail::dateTime($session->completed_at) }}
+                                        @if ($session->completer)
+                                            by {{ $session->completer->name }}
+                                        @endif
+                                    @endif
+                                </div>
+
+                                <div class="aduu-hint aduu-num">
+                                    {{ number_format($session->counted_items_count) }} of {{ number_format($session->items_count) }} counted
+                                </div>
+                            </div>
+
+                            <x-filament::button
+                                :color="$isOpen && $canManage ? 'primary' : 'gray'"
+                                size="sm"
+                                wire:click="openSession({{ $session->id }})"
+                            >
+                                {{ $isOpen && $canManage ? 'Resume' : 'View' }}
+                            </x-filament::button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
         </x-filament::section>
     @endif
-
-    {{-- Past sessions list --}}
-    <x-filament::section heading="Count Sessions">
-        @php $sessions = $this->getSessions(); @endphp
-
-        @if ($sessions->isEmpty())
-            <div class="text-center py-8">
-                <x-heroicon-o-clipboard-document-check class="w-10 h-10 mx-auto text-gray-400 dark:text-gray-500 mb-3" />
-                <p class="text-sm text-gray-500 dark:text-gray-400">No stock count sessions yet. Start one above.</p>
-            </div>
-        @else
-            <div class="overflow-x-auto">
-                <table class="w-full text-sm text-left">
-                    <thead>
-                        <tr class="border-b border-gray-200 dark:border-gray-700">
-                            <th class="py-3 pr-4 font-semibold text-gray-700 dark:text-gray-300">Session</th>
-                            <th class="py-3 pr-4 font-semibold text-gray-700 dark:text-gray-300">Status</th>
-                            <th class="py-3 pr-4 font-semibold text-gray-700 dark:text-gray-300">Created By</th>
-                            <th class="py-3 pr-4 font-semibold text-gray-700 dark:text-gray-300">Date</th>
-                            <th class="py-3 font-semibold text-gray-700 dark:text-gray-300"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($sessions as $session)
-                            @php
-                                $badgeClass = match($session->status) {
-                                    'completed'   => 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-                                    'in_progress' => 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-                                    default       => 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
-                                };
-                            @endphp
-                            <tr class="border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                                <td class="py-3 pr-4 font-medium text-gray-900 dark:text-white">
-                                    {{ $session->name }}
-                                </td>
-                                <td class="py-3 pr-4">
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $badgeClass }}">
-                                        {{ ucfirst(str_replace('_', ' ', $session->status)) }}
-                                    </span>
-                                </td>
-                                <td class="py-3 pr-4 text-xs text-gray-500 dark:text-gray-400">
-                                    {{ $session->creator?->name ?? 'System' }}
-                                </td>
-                                <td class="py-3 pr-4 text-xs text-gray-500 dark:text-gray-400">
-                                    {{ $session->created_at->format('d M Y, H:i') }}
-                                </td>
-                                <td class="py-3">
-                                    <button
-                                        wire:click="openSession({{ $session->id }})"
-                                        class="text-xs text-amber-600 dark:text-amber-400 hover:underline font-medium"
-                                    >
-                                        {{ $session->status === 'completed' ? 'View' : 'Open' }}
-                                    </button>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @endif
-    </x-filament::section>
-
 </x-filament-panels::page>

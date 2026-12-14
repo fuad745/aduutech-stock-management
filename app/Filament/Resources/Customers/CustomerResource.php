@@ -6,8 +6,10 @@ use App\Filament\Resources\Customers\Pages\CreateCustomer;
 use App\Filament\Resources\Customers\Pages\EditCustomer;
 use App\Filament\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Support\PhoneDetail;
 use App\Models\Customer;
 use BackedEnum;
+use UnitEnum;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
@@ -28,11 +30,20 @@ class CustomerResource extends Resource
 
     protected static ?string $navigationLabel = 'Customers';
 
-    protected static ?string $navigationGroup = 'Inventory';
+    protected static string|UnitEnum|null $navigationGroup = 'Inventory';
 
     protected static ?int $navigationSort = 3;
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    /** Display labels for the stored customer types. */
+    public const TYPES = [
+        'hospital' => 'Hospital',
+        'clinic'   => 'Clinic',
+        'pharmacy' => 'Pharmacy',
+        'lab'      => 'Laboratory',
+        'other'    => 'Other',
+    ];
 
     public static function form(Schema $schema): Schema
     {
@@ -52,6 +63,7 @@ class CustomerResource extends Resource
                 ]),
 
             TextInput::make('contact_person')
+                ->label('Contact person')
                 ->maxLength(255),
 
             TextInput::make('phone')
@@ -77,11 +89,18 @@ class CustomerResource extends Resource
         return $table
             ->defaultSort('name')
             ->columns([
+                // Phones (below md) show Name (city and phone underneath)
+                // and Type.
                 TextColumn::make('name')
+                    ->label('Name')
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->weight('medium')
+                    ->wrap()
+                    ->description(fn (Customer $record) => PhoneDetail::make(phone: [$record->city, $record->phone])),
 
                 TextColumn::make('type')
+                    ->label('Type')
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {
                         'hospital' => 'info',
@@ -90,22 +109,30 @@ class CustomerResource extends Resource
                         'lab'      => 'primary',
                         default    => 'gray',
                     })
-                    ->formatStateUsing(fn (string $state): string => ucfirst($state)),
+                    ->formatStateUsing(fn (string $state): string => self::TYPES[$state] ?? ucfirst($state)),
 
                 TextColumn::make('city')
+                    ->label('City')
                     ->searchable()
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
 
                 TextColumn::make('contact_person')
-                    ->placeholder('—'),
+                    ->label('Contact person')
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
 
                 TextColumn::make('phone')
-                    ->placeholder('—'),
+                    ->label('Phone')
+                    ->placeholder('—')
+                    ->visibleFrom('md'),
 
                 TextColumn::make('created_at')
-                    ->dateTime()
+                    ->label('Created')
+                    ->dateTime('M j, Y H:i')
                     ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('md'),
             ])
             ->filters([
                 SelectFilter::make('type')
@@ -118,9 +145,12 @@ class CustomerResource extends Resource
                     ]),
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
-            ]);
+                ViewAction::make()->iconButton()->tooltip('View'),
+                EditAction::make()->iconButton()->tooltip('Edit'),
+            ])
+            ->emptyStateIcon('heroicon-o-building-office-2')
+            ->emptyStateHeading('No customers yet')
+            ->emptyStateDescription('Add the hospitals, clinics and pharmacies you supply so sales can be traced to them.');
     }
 
     public static function getRelations(): array

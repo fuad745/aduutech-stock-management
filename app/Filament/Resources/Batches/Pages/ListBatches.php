@@ -18,7 +18,13 @@ class ListBatches extends ListRecords
             CreateAction::make(),
             ImportAction::make()
                 ->importer(BatchImporter::class)
-                ->label('Import CSV'),
+                ->label('Import CSV')
+                // Hidden actions cannot be mounted or called.
+                ->visible(fn (): bool => (bool) auth()->user()?->canManageStock())
+                // Rows are imported during the request (see
+                // BatchImporter::getJobConnection), so keep files modest.
+                ->maxRows(1000)
+                ->chunkSize(100),
         ];
     }
 }

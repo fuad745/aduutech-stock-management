@@ -107,8 +107,8 @@ class EmployeeMovementsRelationManager extends RelationManager
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return $query
-                            ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '>=', $date))
-                            ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '<=', $date));
+                            ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->where('created_at', '>=', \App\Support\LocalTime::dayBoundsUtc($date)[0]))
+                            ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->where('created_at', '<=', \App\Support\LocalTime::dayBoundsUtc($date)[1]));
                     }),
             ])
             ->recordActions([

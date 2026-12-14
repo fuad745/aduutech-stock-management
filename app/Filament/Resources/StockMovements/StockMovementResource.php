@@ -4,10 +4,8 @@ namespace App\Filament\Resources\StockMovements;
 
 use App\Filament\Resources\StockMovements\Pages\CreateStockMovement;
 use App\Filament\Resources\StockMovements\Pages\ListStockMovements;
-use App\Filament\Support\FormattedNumberInput;
-use App\Models\Batch;
-use App\Models\Customer;
-use App\Models\Product;
+use App\Filament\Support\PhoneDetail;
+use App\Filament\Support\StockMovementForm;
 use App\Models\StockMovement;
 use App\Services\StockMovementService;
 use BackedEnum;
@@ -15,8 +13,6 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -36,119 +32,23 @@ class StockMovementResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowsRightLeft;
 
-    protected static ?string $navigationLabel = 'Movements & Sales';
+    protected static ?string $navigationLabel = 'Movements';
 
     protected static string|UnitEnum|null $navigationGroup = 'Operations';
 
     protected static ?int $navigationSort = 1;
 
-    protected static ?string $modelLabel = 'Movement / Sale';
+    protected static ?string $modelLabel = 'movement';
 
-    protected static ?string $pluralModelLabel = 'Movements & Sales';
+    protected static ?string $pluralModelLabel = 'movements';
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Movement / Sale Details')
-                ->columns(2)
-                ->schema([
-                    Select::make('product_id')
-                        ->label('Product')
-                        ->options(fn () => Product::orderBy('product_name')
-                            ->get()
-                            ->mapWithKeys(fn (Product $p) => [
-                                $p->id => "{$p->product_name} (Stock: " . number_format((int) $p->quantity) . ' · ' . number_format((float) $p->price, 2) . ' ETB)',
-                            ])
-                            ->all())
-                        ->searchable()
-                        ->preload()
-                        ->required()
-                        ->live()
-                        ->afterStateUpdated(function ($state, $set, $get): void {
-                            $set('batch_id', null);
-                            if ($state && ($get('movement_type') === 'removal')) {
-                                $product = Product::find($state);
-                                if ($product) {
-                                    $price = (float) $product->price;
-                                    $set('unit_price', $price > 0 ? number_format($price, floor($price) == $price ? 0 : 2, '.', ',') : '0');
-                                }
-                            }
-                        }),
-
-                    Select::make('movement_type')
-                        ->label('Movement Type')
-                        ->options([
-                            'removal'  => 'Sale / Stock Out (Remove)',
-                            'addition' => 'Restock / Stock In (Add)',
-                            'set'      => 'Set Exact Quantity (Adjustment)',
-                        ])
-                        ->default('removal')
-                        ->required()
-                        ->live()
-                        ->afterStateUpdated(function ($state, $set, $get): void {
-                            if ($state === 'removal' && $get('product_id')) {
-                                $product = Product::find($get('product_id'));
-                                if ($product) {
-                                    $price = (float) $product->price;
-                                    $set('unit_price', $price > 0 ? number_format($price, floor($price) == $price ? 0 : 2, '.', ',') : '0');
-                                }
-                            }
-                        }),
-
-                    Select::make('batch_id')
-                        ->label('Batch / Lot (FEFO)')
-                        ->placeholder('Select batch (optional)')
-                        ->visible(fn ($get) => in_array($get('movement_type'), ['removal', 'addition'], true))
-                        ->searchable()
-                        ->options(function ($get) {
-                            $productId = $get('product_id');
-                            if (! $productId) {
-                                return [];
-                            }
-
-                            $query = Batch::where('product_id', $productId)->orderBy('expiry_date');
-                            if ($get('movement_type') === 'removal') {
-                                $query->inStock();
-                            }
-
-                            return $query->get()
-                                ->mapWithKeys(fn (Batch $b) => [
-                                    $b->id => $b->lot_number
-                                        . ($b->expiry_date ? ' (exp: ' . $b->expiry_date->format('d/m/Y') . ')' : '')
-                                        . ' — qty: ' . number_format((int) $b->quantity),
-                                ])
-                                ->all();
-                        }),
-
-                    Select::make('customer_id')
-                        ->label('Customer / Facility')
-                        ->placeholder('Select buyer / recipient (optional)')
-                        ->visible(fn ($get) => $get('movement_type') === 'removal')
-                        ->searchable()
-                        ->options(fn () => Customer::orderBy('name')->pluck('name', 'id')->all()),
-
-                    FormattedNumberInput::make('quantity', allowDecimals: false, min: 0)
-                        ->label(fn ($get) => $get('movement_type') === 'set' ? 'New Exact Quantity' : 'Quantity')
-                        ->rule(fn ($get) => function (string $attribute, $value, \Closure $fail) use ($get): void {
-                            $qty = FormattedNumberInput::parse($value, false);
-                            if ($qty !== null && $get('movement_type') !== 'set' && $qty < 1) {
-                                $fail('Quantity must be at least 1.');
-                            }
-                        })
-                        ->required(),
-
-                    FormattedNumberInput::make('unit_price', allowDecimals: true, min: 0)
-                        ->label('Unit Selling Price (ETB)')
-                        ->prefix('ETB')
-                        ->visible(fn ($get) => $get('movement_type') === 'removal')
-                        ->helperText('Defaults to the product price. Total sale value is calculated automatically.'),
-
-                    Textarea::make('note')
-                        ->label('Reason / Note')
-                        ->rows(2)
-                        ->maxLength(255)
-                        ->columnSpanFull(),
-                ]),
+            Section::make('Movement details')
+                ->columns(['default' => 1, 'md' => 2])
+                ->columnSpanFull()
+                ->schema(StockMovementForm::fields(withProductSelect: true)),
         ]);
     }
 
@@ -157,88 +57,93 @@ class StockMovementResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->columns([
+                // Phones (below md) show Product + Change only; the type and
+                // date move into the product's description line.
                 TextColumn::make('created_at')
                     ->label('Date')
-                    ->dateTime('M d, Y H:i')
-                    ->sortable(),
+                    ->dateTime('M j, Y H:i')
+                    ->sortable()
+                    ->visibleFrom('md'),
 
                 TextColumn::make('type')
                     ->label('Type')
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
-                        'initial'    => 'info',
-                        'addition'   => 'success',
-                        'removal'    => 'danger',
-                        'adjustment' => 'warning',
-                        default      => 'gray',
-                    })
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'removal'    => 'Sale / Out',
-                        'addition'   => 'Stock In',
-                        'initial'    => 'Initial',
-                        'adjustment' => 'Adjustment',
-                        default      => ucfirst($state),
-                    })
-                    ->sortable(),
+                    ->color(fn (string $state): string => StockMovementForm::typeColor($state))
+                    ->formatStateUsing(fn (string $state): string => StockMovementForm::typeLabel($state))
+                    ->sortable()
+                    ->visibleFrom('md'),
 
                 TextColumn::make('product.product_name')
                     ->label('Product')
                     ->searchable()
                     ->sortable()
-                    ->weight('medium'),
+                    ->weight('medium')
+                    ->wrap()
+                    ->placeholder('Deleted product')
+                    ->description(fn (StockMovement $record) => PhoneDetail::make(always: [
+                        // The lot stays visible at every width: it is what a recall needs.
+                        $record->batch?->lot_number ? 'Lot ' . $record->batch->lot_number : null,
+                    ], phone: [
+                        PhoneDetail::badge(StockMovementForm::typeLabel($record->type), StockMovementForm::typeColor($record->type)),
+                        PhoneDetail::dateTime($record->created_at, 'M j, H:i'),
+                    ])),
 
                 TextColumn::make('quantity_change')
-                    ->label('Qty Change')
-                    ->alignCenter()
+                    ->label('Change')
+                    ->alignEnd()
                     ->sortable()
+                    ->weight('medium')
                     ->color(fn (int $state): string => $state > 0 ? 'success' : ($state < 0 ? 'danger' : 'gray'))
-                    ->formatStateUsing(fn (int $state): string => ($state > 0 ? '+' : '') . number_format($state)),
+                    ->formatStateUsing(fn (int $state): string => ($state > 0 ? '+' : ($state < 0 ? '−' : '')) . number_format(abs($state))),
 
                 TextColumn::make('quantity_before')
-                    ->label('Before → After')
-                    ->alignCenter()
-                    ->formatStateUsing(fn ($state, StockMovement $record): string => number_format($record->quantity_before) . ' → ' . number_format($record->quantity_after)),
+                    ->label('Before → after')
+                    ->alignEnd()
+                    ->formatStateUsing(fn ($state, StockMovement $record): string => number_format($record->quantity_before) . ' → ' . number_format($record->quantity_after))
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('total_price')
-                    ->label('Sale Value')
+                    ->label('Sale value')
                     ->alignEnd()
                     ->placeholder('—')
                     ->formatStateUsing(fn ($state, StockMovement $record): string => $record->type === 'removal'
                         ? number_format($record->effective_total, 2) . ' ETB'
-                        : '—'),
+                        : '—')
+                    ->visibleFrom('xl'),
 
                 TextColumn::make('customer.name')
                     ->label('Customer')
                     ->searchable()
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->wrap()
+                    ->toggleable()
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('batch.lot_number')
                     ->label('Lot')
                     ->searchable()
                     ->placeholder('—')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('2xl'),
 
                 TextColumn::make('user.name')
                     ->label('Employee')
                     ->searchable()
                     ->placeholder('System')
-                    ->sortable(),
+                    ->sortable()
+                    ->visibleFrom('xl'),
 
                 TextColumn::make('note')
+                    ->label('Note')
                     ->placeholder('—')
                     ->limit(40)
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('md'),
             ])
             ->filters([
                 SelectFilter::make('type')
-                    ->label('Movement Type')
-                    ->options([
-                        'removal'    => 'Sale / Stock Out',
-                        'addition'   => 'Stock In',
-                        'adjustment' => 'Adjustment',
-                        'initial'    => 'Initial Stock',
-                    ]),
+                    ->label('Movement type')
+                    ->options(StockMovementForm::LEDGER_TYPES),
 
                 SelectFilter::make('user_id')
                     ->label('Employee')
@@ -260,20 +165,22 @@ class StockMovementResource extends Resource
 
                 Filter::make('date_range')
                     ->schema([
-                        DatePicker::make('from')->label('From Date'),
-                        DatePicker::make('until')->label('Until Date'),
+                        DatePicker::make('from')->label('From date'),
+                        DatePicker::make('until')->label('To date'),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return $query
-                            ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '>=', $date))
-                            ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '<=', $date));
+                            ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->where('created_at', '>=', \App\Support\LocalTime::dayBoundsUtc($date)[0]))
+                            ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->where('created_at', '<=', \App\Support\LocalTime::dayBoundsUtc($date)[1]));
                     }),
             ])
             ->recordActions([
                 DeleteAction::make()
                     ->label('Remove')
-                    ->modalHeading('Remove Movement / Sale')
-                    ->modalDescription('Removing this record will automatically revert the product and batch stock quantities. This cannot be undone.')
+                    ->iconButton()
+                    ->tooltip('Remove movement')
+                    ->modalHeading('Remove movement')
+                    ->modalDescription('Removing this movement reverts the product and lot quantities. This cannot be undone.')
                     ->action(function (StockMovement $record): void {
                         app(StockMovementService::class)->deleteMovement($record);
 
@@ -287,9 +194,9 @@ class StockMovementResource extends Resource
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
-                        ->label('Remove Selected')
-                        ->modalHeading('Remove Selected Movements')
-                        ->modalDescription('Removing selected records will automatically revert product and batch stock quantities.')
+                        ->label('Remove selected')
+                        ->modalHeading('Remove selected movements')
+                        ->modalDescription('Removing these movements reverts the product and lot quantities. This cannot be undone.')
                         ->action(function (Collection $records): void {
                             app(StockMovementService::class)->deleteMovements($records);
 
@@ -301,8 +208,9 @@ class StockMovementResource extends Resource
                         }),
                 ]),
             ])
-            ->emptyStateHeading('No movements or sales recorded yet')
-            ->emptyStateDescription('Record a sale, restock, or stock adjustment to track inventory history.');
+            ->emptyStateIcon('heroicon-o-arrows-right-left')
+            ->emptyStateHeading('No movements yet')
+            ->emptyStateDescription('Record a sale, a restock or a quantity correction and it will appear here.');
     }
 
     public static function getRelations(): array

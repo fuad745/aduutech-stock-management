@@ -10,6 +10,7 @@ class StockCountSession extends Model
     protected $fillable = [
         'name',
         'status',
+        'active_slot',
         'notes',
         'completed_at',
         'completed_by',
@@ -20,6 +21,15 @@ class StockCountSession extends Model
         'status'       => 'string',
         'completed_at' => 'datetime',
     ];
+
+    public const STATUS_IN_PROGRESS = 'in_progress';
+    public const STATUS_COMPLETED = 'completed';
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public function isInProgress(): bool
+    {
+        return $this->status === self::STATUS_IN_PROGRESS;
+    }
 
     protected static function booted(): void
     {
